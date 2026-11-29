@@ -1071,3 +1071,414 @@ Desde la perspectiva de Quality Assurance, el ejercicio permitió aplicar técni
 Se decidió conservar la implementación original mediante `return`, documentar los riesgos residuales y mantener la trazabilidad de todos los resultados observados.
 
 **Resultado final del nivel de implementación: PASS respecto a los requisitos de la actividad, con un hallazgo residual no bloqueante en las pruebas adicionales de robustez.**
+
+
+### Nivel avanzado — Investigación de la configuración MCP en Visual Studio Code
+
+#### 1. Objetivo
+
+Investigar cómo Visual Studio Code configura y utiliza servidores MCP mediante GitHub Copilot, identificando las similitudes y diferencias respecto a la implementación desarrollada durante Lecture 06.
+
+La investigación se complementó con actividades de Quality Assurance orientadas a evaluar la portabilidad, las dependencias del entorno y los riesgos asociados con la integración de servidores MCP externos.
+
+#### 2. Research Sources
+
+Se seleccionó Visual Studio Code debido a que es el editor utilizado durante el desarrollo de las actividades prácticas del curso.
+
+Se consultaron las siguientes fuentes oficiales con apoyo de herramientas de IA:
+
+| ID | Documento | Proveedor | Fecha de consulta |
+|---|---|---|---|
+| SRC-A01 | Add and use MCP servers in VS Code | Microsoft | 29/11/2026 |
+| SRC-A02 | MCP configuration reference | Microsoft | 29/11/2026 |
+
+Referencias:
+
+- SRC-A01: https://code.visualstudio.com/docs/agent-customization/mcp-servers
+- SRC-A02: https://code.visualstudio.com/docs/agents/reference/mcp-configuration
+
+Se priorizó la documentación vigente del Copilot harness y se consideró la configuración del Local harness como referencia de compatibilidad histórica.
+
+#### 3. Configuration File and Scope
+
+La configuración MCP nativa de Copilot puede establecerse a nivel de proyecto o de usuario.
+
+| Modalidad | Archivo | Alcance | Objeto JSON principal |
+|---|---|---|---|
+| Copilot — Workspace | `.mcp.json` | Proyecto | `mcpServers` |
+| Copilot — Global | `~/.copilot/mcp-config.json` | Usuario | `mcpServers` |
+| Local harness — Workspace | `.vscode/mcp.json` | Proyecto | `servers` |
+
+El archivo `.mcp.json` se ubica en la raíz del workspace.
+
+La configuración personal puede utilizar una ubicación alternativa mediante la variable de entorno `COPILOT_HOME`.
+
+La documentación indica que la opción de creación guiada del archivo `.mcp.json` depende de la configuración experimental `chat.mcp.workspaceRootConfig.enabled`. Los archivos existentes pueden continuar siendo utilizados aunque dicha opción esté desactivada.
+
+También se identificó que el Local harness se encuentra deprecado y que su eliminación está prevista para febrero de 2027.
+
+Por esta razón, se utilizó el formato nativo de Copilot como referencia principal para la propuesta de interoperabilidad.
+
+#### 4. Current MCP Configuration
+
+Se verificó la configuración actual del proyecto mediante el siguiente comando de PowerShell:
+
+```powershell
+Get-Content -Encoding UTF8 app/mcp_servers.json
+```
+
+Resultado observado:
+
+```json
+{
+  "mcpServers": {
+    "glossary": {
+      "command": "uv",
+      "args": ["run", "python", "-m", "app.mcp_server"]
+    },
+    "fetch": {
+      "command": "uvx",
+      "args": ["mcp-server-fetch==2026.11.11", "--no-readability-js"]
+    },
+    "aws": {
+      "url": "https://knowledge-mcp.global.api.aws"
+    }
+  }
+}
+```
+
+Se confirmó que la configuración conservaba los tres servidores utilizados durante la práctica.
+
+| Servidor | Modalidad | Transporte |
+|---|---|---|
+| Glossary | Servidor propio iniciado mediante un comando | stdio |
+| Fetch | Servidor publicado iniciado mediante uvx | stdio |
+| AWS Knowledge | Servidor remoto conectado mediante URL | HTTP |
+
+Resultado: PASS.
+
+#### 5. Comparative Analysis
+
+##### 5.1. Connection mechanisms
+
+Tanto el agente desarrollado durante Lecture 06 como Copilot permiten iniciar servidores mediante comandos y conectar servidores remotos mediante endpoints.
+
+La principal diferencia es que nuestro agente determina el mecanismo de conexión a partir de los campos configurados, mientras que la propuesta para Copilot declara explícitamente el tipo de transporte.
+
+##### 5.2. Configuration comparison
+
+| Característica | Proyecto Lecture 06 | VS Code — Copilot |
+|---|---|---|
+| Archivo del proyecto | `app/mcp_servers.json` | `.mcp.json` |
+| Objeto principal | `mcpServers` | `mcpServers` |
+| Inicio de servidor local | `command` | `command` |
+| Argumentos del proceso | `args` | `args` |
+| Conexión remota | `url` | `url` |
+| Tipo de transporte | Inferido de la configuración | `type` |
+| Selección de herramientas en JSON | No configurada | `tools` |
+| Configuración personal global | No implementada en la práctica | `mcp-config.json` |
+| Configuración mediante interfaz gráfica | No implementada | Disponible |
+| Gestión de confianza | No se evaluó una interfaz de aprobación equivalente | Controles de confianza del cliente |
+
+La coincidencia de los campos principales permite plantear una reutilización de las definiciones de servidores MCP entre ambos clientes.
+
+Sin embargo, la compatibilidad de las estructuras de configuración no garantiza por sí sola que los servidores puedan ejecutarse correctamente en otro entorno.
+
+#### 6. Proposed MCP Configuration for VS Code
+
+A partir de la configuración actual del proyecto, se diseñó la siguiente propuesta para un archivo `.mcp.json` ubicado en la raíz del workspace:
+
+```json
+{
+  "mcpServers": {
+    "glossary": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "python", "-m", "app.mcp_server"],
+      "tools": ["*"]
+    },
+    "fetch": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["mcp-server-fetch==2026.11.11", "--no-readability-js"],
+      "tools": ["*"]
+    },
+    "aws": {
+      "type": "http",
+      "url": "https://knowledge-mcp.global.api.aws",
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+La propuesta conserva los comandos, argumentos, versiones y endpoints utilizados durante Lecture 06.
+
+El campo `type` permite expresar el transporte utilizado y `tools` representa la selección de herramientas habilitadas.
+
+Se utilizó `"tools": ["*"]` para ilustrar la equivalencia funcional con la disponibilidad general de herramientas de nuestro agente.
+
+En un entorno productivo sería recomendable evaluar una selección más restrictiva de herramientas.
+
+Esta configuración constituye una propuesta documental. No se creó físicamente el archivo `.mcp.json`, no se instalaron servidores adicionales y no se realizó una integración funcional desde Copilot.
+
+#### 7. Environment and Portability Verification
+
+##### 7.1. Executable availability
+
+Durante la preparación de Lecture 06 se identificó una incidencia relacionada con la disponibilidad de `uv` en el PATH de PowerShell.
+
+Para complementar la investigación avanzada se ejecutó:
+
+```powershell
+Get-Command uv, uvx | Select-Object Name, Source
+```
+
+Resultado observado, representando el directorio personal mediante la variable de entorno USERPROFILE:
+
+```text
+Name    Source
+----    ------
+uv.exe  %USERPROFILE%\AppData\Roaming\Python\Python315\Scripts\uv.exe
+uvx.exe %USERPROFILE%\AppData\Roaming\Python\Python315\Scripts\uvx.exe
+```
+
+| Componente | Resultado |
+|---|---|
+| Disponibilidad de uv en PowerShell | PASS |
+| Disponibilidad de uvx en PowerShell | PASS |
+| Disponibilidad de uv desde Copilot | No ejecutado |
+| Disponibilidad de uvx desde Copilot | No ejecutado |
+
+Se comprobó que ambos ejecutables estaban disponibles en la sesión actual de PowerShell.
+
+Sin embargo, la modificación temporal del PATH realizada durante la preparación de la práctica no garantiza que otro proceso, como Copilot, disponga del mismo entorno.
+
+##### 7.2. Working Directory Verification
+
+Se ejecutó:
+
+```powershell
+Get-Location
+```
+
+Resultado observado, omitiendo el directorio personal absoluto:
+
+```text
+%USERPROFILE%\CodeTrainings\kath-ai-engineering
+```
+
+Se confirmó que el directorio actual correspondía a la raíz del repositorio.
+
+El comando utilizado para iniciar nuestro servidor:
+
+```powershell
+uv run python -m app.mcp_server
+```
+
+requiere que el entorno de ejecución pueda identificar el proyecto y localizar el módulo Python correspondiente.
+
+Un cliente externo que inicie el proceso desde un directorio diferente podría requerir ajustes adicionales.
+
+No se verificó experimentalmente el directorio de ejecución utilizado por Copilot.
+
+##### 7.3. Portability considerations
+
+| Dependencia | Riesgo | Recomendación |
+|---|---|---|
+| PATH | El cliente externo podría no localizar uv o uvx | Verificar el PATH del proceso que ejecuta el servidor |
+| Working directory | El módulo `app.mcp_server` podría no ser localizado | Verificar el contexto de ejecución |
+| Rutas absolutas | Configuración dependiente de un equipo específico | Favorecer configuraciones reutilizables |
+| Entorno Python | Dependencias diferentes entre clientes | Mantener las dependencias reproducibles |
+| Versiones externas | Cambios de comportamiento del servidor | Fijar versiones cuando sea posible |
+| Conectividad | Indisponibilidad de servidores remotos | Validar conexión y manejo de fallos |
+
+Se decidió no incorporar rutas absolutas personales en la propuesta de configuración.
+
+#### 8. Security Analysis
+
+La incorporación de servidores MCP amplía las capacidades de un agente, pero también introduce nuevas superficies de riesgo.
+
+A partir de las recomendaciones de seguridad de Microsoft y de los conceptos estudiados durante el curso, se identificaron los siguientes controles:
+
+| Riesgo | Control recomendado |
+|---|---|
+| Ejecución de código externo | Verificar el proveedor, código y dependencias antes de habilitar un servidor |
+| Exposición de credenciales | Evitar secretos en archivos JSON versionados |
+| Acceso excesivo a herramientas | Aplicar el principio de mínimo privilegio |
+| Transferencia de información a terceros | Revisar los datos enviados a servidores remotos |
+| Prompt injection | Tratar el contenido retornado por herramientas como datos no confiables |
+| Cambios de dependencias | Utilizar versiones controladas y realizar regresión |
+| Configuraciones compartidas | Revisar las modificaciones antes de aceptarlas |
+
+Los servidores locales pueden ejecutar operaciones utilizando los permisos del proceso que los inicia. Por otra parte, las herramientas remotas pueden recibir información enviada por el cliente.
+
+El uso de MCP no elimina la necesidad de establecer límites de confianza, mecanismos de autorización y controles sobre las operaciones realizadas por las herramientas.
+
+Los controles anteriores corresponden a recomendaciones de diseño. No se realizaron pruebas de seguridad ofensivas ni se comprobó experimentalmente su implementación desde Copilot.
+
+#### 9. QA Execution Report
+
+##### 9.1. Requirements Traceability Matrix
+
+| ID | Requisito | Evidencia | Estado |
+|---|---|---|---|
+| REQ-A01 | Identificar el archivo de configuración | Sección 3 | PASS |
+| REQ-A02 | Identificar el mecanismo basado en command | Secciones 4 y 5 | PASS |
+| REQ-A03 | Identificar el mecanismo basado en url | Secciones 4 y 5 | PASS |
+| REQ-A04 | Identificar el alcance de configuración | Sección 3 | PASS |
+| REQ-A05 | Registrar fuentes y fecha de consulta | Sección 2 | PASS |
+
+Cobertura documental de requisitos: 5/5 (100 %).
+
+##### 9.2. Validation Matrix
+
+| ID | Validación | Tipo | Estado |
+|---|---|---|---|
+| TC-A01 | Identificación del archivo de configuración | Documental | PASS |
+| TC-A02 | Configuración mediante command | Documental | PASS |
+| TC-A03 | Configuración mediante url | Documental | PASS |
+| TC-A04 | Identificación del alcance | Documental | PASS |
+| TC-A05 | Identificación de fuentes oficiales | Documental | PASS |
+| TC-A06 | Revisión del JSON actual | Inspección local | PASS |
+| TC-A07 | Diseño de configuración equivalente | Documental | PASS |
+| TC-A08 | Disponibilidad de uv | Entorno local | PASS |
+| TC-A09 | Disponibilidad de uvx | Entorno local | PASS |
+| TC-A10 | Verificación del directorio actual | Entorno local | PASS |
+| TC-A11 | Análisis de riesgos de seguridad | Documental | PASS |
+| TC-A12 | Análisis de portabilidad | Documental | PASS |
+
+##### 9.3. Execution Summary
+
+| Indicador | Resultado |
+|---|---:|
+| Validaciones planificadas | 12 |
+| Validaciones completadas | 12 |
+| PASS | 12 |
+| FAIL | 0 |
+| BLOCKED | 0 |
+| Execution progress | 100 % |
+| Pass rate | 100 % |
+| Pruebas funcionales desde Copilot | 0 |
+
+Las métricas corresponden a verificaciones documentales y del entorno local. No representan doce pruebas funcionales ni confirman la interoperabilidad efectiva con Copilot.
+
+#### 10. Findings and Risk Management
+
+| ID | Hallazgo | Estado |
+|---|---|---|
+| OBS-A01 | Coincidencia del objeto `mcpServers` | Confirmado documentalmente |
+| OBS-A02 | Diferencias en la ubicación de archivos de configuración | Confirmado documentalmente |
+| OBS-A03 | Dependencia de disponibilidad de uv y uvx | Verificado en PowerShell |
+| OBS-A04 | Dependencia del contexto de ejecución | Riesgo potencial de portabilidad |
+| OBS-A05 | Ausencia de integración funcional desde Copilot | Limitación del alcance |
+| OBS-A06 | Posibilidad de ejecución de código externo | Riesgo potencial |
+| OBS-A07 | Posible exposición de credenciales | Riesgo potencial |
+| OBS-A08 | Acceso excesivo a herramientas | Riesgo potencial |
+| OBS-A09 | Transferencia de datos a servidores remotos | Riesgo potencial |
+| OBS-A10 | Prompt injection mediante contenido externo | Riesgo potencial |
+| OBS-A11 | Cambios en dependencias externas | Riesgo potencial |
+
+Los riesgos potenciales no representan vulnerabilidades explotadas ni defectos funcionales confirmados en el proyecto.
+
+#### 11. Token Usage and Resource Consumption
+
+No se ejecutaron consultas al agente desarrollado con Gemini durante el nivel avanzado.
+
+Las verificaciones locales se realizaron mediante comandos de PowerShell y Git que no requieren invocaciones al modelo.
+
+| Etapa | Consultas al agente LLM | Tokens registrados |
+|---|---:|---:|
+| Práctica oficial | 3 | 9.786 |
+| Nivel básico | 1 | 6.300 |
+| Nivel de implementación | 4 | 26.031 |
+| Nivel avanzado | 0 | 0 |
+| Total | 8 | 42.117 |
+
+Estas métricas corresponden exclusivamente a las ejecuciones del agente del proyecto. No incluyen el consumo de herramientas de IA utilizadas como apoyo durante la investigación y documentación.
+
+#### 12. Limitaciones
+
+- La configuración de Copilot se investigó mediante documentación oficial.
+- No se creó el archivo `.mcp.json` propuesto.
+- No se instalaron servidores MCP adicionales desde VS Code.
+- No se verificó el descubrimiento de herramientas desde Copilot.
+- No se ejecutaron pruebas de interoperabilidad entre Copilot y nuestro servidor.
+- No se comprobó el PATH ni el directorio de ejecución del proceso de Copilot.
+- No se realizaron pruebas de seguridad, rendimiento o concurrencia desde el cliente externo.
+- La documentación consultada puede cambiar en futuras versiones de VS Code.
+- Los resultados de disponibilidad de ejecutables corresponden únicamente al entorno de PowerShell utilizado.
+
+#### 13. Conclusiones y aprendizaje
+
+La investigación permitió identificar que MCP proporciona un mecanismo estandarizado para integrar herramientas y fuentes de datos con diferentes agentes.
+
+La comparación entre nuestro proyecto y Visual Studio Code evidenció similitudes en la definición de servidores, comandos, argumentos y endpoints.
+
+También permitió reconocer que la interoperabilidad requiere considerar no solamente el protocolo, sino también las diferencias de configuración, los permisos, las dependencias y el entorno de ejecución.
+
+Desde la perspectiva de Quality Assurance, una configuración documentalmente compatible debe diferenciarse de una integración funcionalmente validada.
+
+Para confirmar la interoperabilidad en un escenario posterior, sería necesario configurar el cliente externo, verificar el inicio de los servidores, inspeccionar las herramientas descubiertas y ejecutar pruebas funcionales y negativas.
+
+**Resultado final del nivel avanzado: PASS respecto a los requisitos documentales de la actividad. La interoperabilidad funcional con Copilot permanece fuera del alcance evaluado.**
+
+---
+
+### Resultados consolidados de Lecture 06
+
+#### Academic Completion
+
+| Nivel | Resultado |
+|---|---|
+| Práctica oficial | PASS respecto a los objetivos principales |
+| Nivel básico | PASS |
+| Nivel de implementación | PASS con hallazgo residual no bloqueante |
+| Nivel avanzado | PASS documental |
+
+Se completaron los tres niveles de la tarea, aunque el curso únicamente exigía seleccionar al menos uno.
+
+#### Consolidated Quality Assurance Results
+
+| Etapa | Validaciones | PASS | FAIL | Pass rate |
+|---|---:|---:|---:|---:|
+| Práctica oficial | 35 | 33 | 2 | 94,29 % |
+| Nivel básico | 19 | 19 | 0 | 100 % |
+| Nivel de implementación | 64 | 63 | 1 | 98,44 % |
+| Nivel avanzado | 12 | 12 | 0 | 100 % |
+| Total | 130 | 127 | 3 | 97,69 % |
+
+Las métricas consolidadas representan el estado final de las validaciones registradas durante las diferentes etapas, incluyendo revisiones de código, criterios de aceptación, verificaciones documentales y casos de prueba.
+
+No representan 130 pruebas automatizadas independientes.
+
+Las ejecuciones históricas fallidas o bloqueadas que fueron posteriormente reejecutadas se conservaron en la documentación de sus respectivas etapas.
+
+#### Automated Regression Results
+
+| Ejecución | PASS | FAIL | Warnings |
+|---|---:|---:|---:|
+| Nivel básico | 21 | 0 | 1 |
+| Nivel de implementación | 21 | 0 | 1 |
+
+Se mantuvo un pass rate del 100 % en ambas ejecuciones de la suite automatizada existente.
+
+La advertencia ambiental relacionada con los permisos de `.pytest_cache` permaneció abierta y no bloqueante.
+
+#### Final Engineering Decisions
+
+Se mantuvo la implementación de `make_quiz` mediante `return` para comunicar condiciones esperadas de ausencia de términos.
+
+Se conservaron los riesgos residuales y los resultados negativos como parte de la trazabilidad del proceso de QA.
+
+No se realizaron modificaciones adicionales al agente ni se incorporó la configuración propuesta de Copilot como un archivo ejecutable del proyecto.
+
+#### Final Learning Outcome
+
+Lecture 06 permitió comprender la separación entre agentes, herramientas y servidores MCP, así como la posibilidad de descubrir funcionalidades de manera dinámica sin modificar directamente el código del cliente.
+
+El ejercicio también permitió evaluar la selección probabilística de herramientas, la validación de argumentos, los mecanismos de comunicación de errores, los fallbacks, el consumo de tokens y la importancia de verificar las diferentes capas de integración.
+
+La aplicación de técnicas de Quality Assurance permitió complementar los requisitos académicos con evidencia reproducible, trazabilidad, análisis de riesgos y documentación de las limitaciones observadas.
+
+**Resultado académico final de Lecture 06: actividades completadas satisfactoriamente, con riesgos residuales documentados y sin bloqueos funcionales activos.**
