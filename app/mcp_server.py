@@ -30,6 +30,8 @@ server.tool()(tools.search_glossary)
 # TODO(Tarea básica): expón también get_lecture_summary
 server.tool()(tools.get_lecture_summary)
 
+server.tool()(tools.make_quiz)
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Servidor MCP del glosario")
     parser.add_argument("--http", action="store_true", help="Iniciar con Streamable HTTP (stdio de forma predeterminada)")

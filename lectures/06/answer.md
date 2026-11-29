@@ -393,3 +393,681 @@ El descubrimiento dinámico permite que el cliente identifique las herramientas 
 Desde la perspectiva de Quality Assurance, también se identificó la importancia de diferenciar la validación estructural de los argumentos, la validación semántica, la selección de herramientas y la calidad de las respuestas generadas por el modelo.
 
 **Resultado final del nivel básico: PASS.**
+
+
+### Nivel de implementación — Exposición de make_quiz y manejo de errores mediante MCP
+
+#### 1. Objetivo
+
+Ampliar las capacidades del servidor MCP mediante la reutilización de la herramienta `make_quiz`, desarrollada durante Lecture 03, y analizar las diferencias entre retornar un mensaje mediante `return` y generar una excepción mediante `raise` cuando se recibe un argumento fuera del rango esperado.
+
+Adicionalmente, se realizaron actividades de Quality Assurance para evaluar la selección de herramientas, la validación de argumentos, la consistencia de los resultados, la integración cliente-servidor y la estabilidad de las funcionalidades existentes.
+
+#### 2. Implementación de la herramienta
+
+Se recuperó la implementación de `make_quiz` desde la rama `origin/lec03`, utilizando como referencia el archivo `app/tools.py`.
+
+La herramienta fue incorporada al archivo `app/tools.py` de la rama `lec06`, conservando su lógica original:
+
+```python
+import random
+```
+
+```python
+def make_quiz(lecture: int) -> str:
+    """Genera una pregunta de repaso a partir del glosario de una sesión.
+
+    Úsala cuando el usuario solicite una pregunta de repaso o un quiz
+    de una Lecture específica. Indica el número de sesión en lecture.
+    """
+    glossary = load_glossary()
+
+    terms = [
+        entry for entry in glossary
+        if entry["lecture"] == lecture
+    ]
+
+    if not terms:
+        return json.dumps(
+            {
+                "message": f"No hay términos disponibles para Lecture {lecture:02d}."
+            },
+            ensure_ascii=False,
+        )
+
+    selected = random.choice(terms)
+
+    return json.dumps(
+        {
+            "question": f"¿Qué significa {selected['term']}?",
+            "answer": selected["definition"],
+        },
+        ensure_ascii=False,
+    )
+```
+
+Posteriormente, se registró la herramienta en `app/mcp_server.py`:
+
+```python
+server.tool()(tools.search_glossary)
+server.tool()(tools.get_lecture_summary)
+server.tool()(tools.make_quiz)
+```
+
+No fue necesario modificar `app/mcp_agent.py` ni `app/mcp_servers.json`.
+
+Se decidió no incorporar la herramienta `save_learning_log` de Lecture 03, debido a que no forma parte del alcance de esta actividad y realiza operaciones de escritura sobre el sistema de archivos.
+
+#### 3. Tool Discovery
+
+Se ejecutó:
+
+```powershell
+uv run python -m app.mcp_agent --list-tools
+```
+
+Se verificó el descubrimiento dinámico de nueve herramientas distribuidas entre los tres servidores MCP configurados.
+
+| Servidor | Herramientas disponibles |
+|---|---:|
+| Glossary | 3 |
+| Fetch | 1 |
+| AWS | 5 |
+| Total | 9 |
+
+La nueva herramienta fue identificada como:
+
+```text
+[glossary_make_quiz]
+  Genera una pregunta de repaso a partir del glosario de una sesión.
+
+  Úsala cuando el usuario solicite una pregunta de repaso o un quiz
+  de una Lecture específica. Indica el número de sesión en lecture.
+  Argumentos: {"lecture": {"title": "Lecture", "type": "integer"}}
+```
+
+Se confirmó que las ocho herramientas previamente disponibles permanecían accesibles y que el agente podía descubrir la nueva funcionalidad sin modificar su lógica interna.
+
+Resultado: PASS.
+
+#### 4. Functional Testing — Happy Path
+
+Se ejecutó:
+
+```powershell
+uv run python -m app.mcp_agent --trace "Prepara un cuestionario de la clase 02."
+```
+
+El agente seleccionó correctamente la herramienta `glossary_make_quiz` y generó una pregunta relacionada con el ajuste fino supervisado (SFT).
+
+Evidencia del trace:
+
+```text
+[tool call]   glossary_make_quiz({'lecture': 2})
+[tool return] glossary_make_quiz -> {"question": "¿Qué significa Ajuste fino supervisado (SFT)?", "answer": "Método de entrenamiento adicional con pares de …
+[usage] entrada 5,671 tokens / salida 154 tokens / respuestas del modelo 2
+```
+
+| Indicador | Resultado |
+|---|---:|
+| Tool calls | 1 |
+| Input tokens | 5.671 |
+| Output tokens | 154 |
+| Total tokens | 5.825 |
+| Respuestas del modelo | 2 |
+| Reintentos observados | 0 |
+| Errores observados | 0 |
+
+El agente presentó la pregunta y una pista para orientar el aprendizaje, sin revelar directamente la respuesta contenida en el retorno de la herramienta.
+
+Resultado: PASS.
+
+#### 5. Functional Testing — Negative Path mediante return
+
+Se utilizó el siguiente prompt para evaluar el comportamiento ante una sesión sin términos disponibles:
+
+```powershell
+uv run python -m app.mcp_agent --trace "Prepara un cuestionario de la clase 99."
+```
+
+##### 5.1. Primera ejecución
+
+El agente seleccionó una herramienta diferente a la esperada:
+
+```text
+[tool call]   glossary_get_lecture_summary({'lecture': 99})
+[tool return] glossary_get_lecture_summary -> Todavía no hay puntos clave de Lecture 99. Sesiones disponibles: 01, 02, 03, 04, 06…
+[usage] entrada 5,659 tokens / salida 105 tokens / respuestas del modelo 2
+```
+
+Aunque el agente informó que la sesión solicitada no estaba disponible, no fue posible validar el comportamiento negativo de `make_quiz`, debido a que esta herramienta no fue invocada.
+
+También se observó que la respuesta final incluía la atribución `Lecture 00`.
+
+| Indicador | Resultado |
+|---|---:|
+| Input tokens | 5.659 |
+| Output tokens | 105 |
+| Total tokens | 5.764 |
+| Tool calls | 1 |
+| Respuestas del modelo | 2 |
+
+Se registró un fallo en la selección de herramientas y se bloquearon las validaciones dependientes de la ejecución de `make_quiz`.
+
+No se identificó una causa raíz definitiva para la selección inesperada.
+
+##### 5.2. Segunda ejecución
+
+Se repitió exactamente el mismo comando, sin modificar el código, el prompt ni la configuración del agente.
+
+```text
+[tool call]   glossary_make_quiz({'lecture': 99})
+[tool return] glossary_make_quiz -> {"message": "No hay términos disponibles para Lecture 99."}…
+[usage] entrada 5,635 tokens / salida 93 tokens / respuestas del modelo 2
+```
+
+En esta oportunidad, el agente seleccionó correctamente la herramienta y comunicó que no era posible generar un cuestionario para la sesión solicitada.
+
+| Indicador | Resultado |
+|---|---:|
+| Input tokens | 5.635 |
+| Output tokens | 93 |
+| Total tokens | 5.728 |
+| Tool calls | 1 |
+| Respuestas del modelo | 2 |
+| Reintentos observados | 0 |
+
+Resultado de la reejecución: PASS.
+
+La selección esperada de `make_quiz` se observó en una de las dos ejecuciones del escenario negativo mediante `return`.
+
+Esta proporción corresponde exclusivamente a la muestra observada y no representa una estimación general de la precisión del agente.
+
+La segunda ejecución se utilizó como línea base para la comparación con `raise`, debido a que efectivamente invocó la herramienta objeto del experimento.
+
+#### 6. Failure Analysis — Comparación entre return y raise
+
+##### 6.1. Modificación temporal
+
+Para evaluar el comportamiento ante una excepción, se reemplazó temporalmente el bloque de retorno por:
+
+```python
+if not terms:
+    raise ValueError(
+        f"No hay términos disponibles para Lecture {lecture:02d}."
+    )
+```
+
+Se conservó el mismo prompt:
+
+```powershell
+uv run python -m app.mcp_agent --trace "Prepara un cuestionario de la clase 99."
+```
+
+##### 6.2. Resultado observado
+
+```text
+[tool call]   glossary_make_quiz({'lecture': 99})
+[tool error]  glossary_make_quiz -> Error executing tool make_quiz
+[tool call]   glossary_get_lecture_summary({'lecture': 99})
+[tool return] glossary_get_lecture_summary -> Todavía no hay puntos clave de Lecture 99. Sesiones disponibles: 01, 02, 03, 04, 06…
+[usage] entrada 8,547 tokens / salida 167 tokens / respuestas del modelo 3
+```
+
+Se observó que el agente utilizó una herramienta alternativa después del error generado por `make_quiz`.
+
+El mensaje personalizado de la excepción no apareció en el trace visible. Sin embargo, debido a las limitaciones de visualización del trace, no se pudo determinar el contenido completo del error entregado internamente al modelo.
+
+El agente comunicó que la sesión solicitada no estaba disponible y sugirió otras sesiones. La respuesta final incluyó la atribución `Lecture 06`.
+
+No se observó un reintento de la misma herramienta, sino un mecanismo de recuperación mediante una herramienta diferente.
+
+##### 6.3. Comparación experimental
+
+| Indicador | Return | Raise | Variación |
+|---|---:|---:|---:|
+| Input tokens | 5.635 | 8.547 | +2.912 |
+| Output tokens | 93 | 167 | +74 |
+| Total tokens | 5.728 | 8.714 | +2.986 |
+| Tool calls | 1 | 2 | +1 |
+| Respuestas del modelo | 2 | 3 | +1 |
+
+| Característica | Return | Raise |
+|---|---|---|
+| Trace | `[tool return]` | `[tool error]` |
+| Mensaje personalizado visible | Sí | No |
+| Fallback observado | No | Sí |
+| Comunicación de la ausencia de términos | Sí | Sí |
+| Generación de cuestionario inexistente | No | No |
+
+En la ejecución observada, el uso de `raise` estuvo asociado con:
+
+- Incremento del 52,13 % en el consumo total de tokens.
+- Incremento del 51,68 % en los tokens de entrada.
+- Incremento del 79,57 % en los tokens de salida.
+- Una llamada adicional a herramientas.
+- Una respuesta adicional del modelo.
+
+La comparación se realizó utilizando una ejecución comparable por modalidad. Los resultados no permiten establecer una relación causal definitiva ni generalizar el incremento de consumo a otros escenarios.
+
+##### 6.4. Decisión de ingeniería
+
+Se restauró la implementación original mediante `return`.
+
+La ausencia de términos para una sesión representa una condición esperada dentro de la lógica de negocio. Retornar un mensaje descriptivo permite comunicar esta situación sin convertirla necesariamente en una excepción técnica.
+
+Las excepciones pueden reservarse para fallos inesperados que requieran mecanismos de recuperación o tratamiento especializado.
+
+La restauración fue verificada mediante revisión de diferencias de código y pruebas directas posteriores.
+
+#### 7. Direct Function Testing
+
+Se diseñaron pruebas adicionales para evaluar `make_quiz` independientemente del agente y del comportamiento probabilístico del LLM.
+
+##### 7.1. Test Data Baseline
+
+Se consultó directamente la distribución de términos del glosario:
+
+```powershell
+uv run python -c "from app.tools import load_glossary; from collections import Counter; print(dict(sorted(Counter(e['lecture'] for e in load_glossary()).items())))"
+```
+
+Resultado:
+
+```text
+{1: 26, 2: 12, 3: 13, 4: 7, 6: 7}
+```
+
+| Lecture | Términos |
+|---|---:|
+| 01 | 26 |
+| 02 | 12 |
+| 03 | 13 |
+| 04 | 7 |
+| 05 | 0 |
+| 06 | 7 |
+| Total | 65 |
+
+Se confirmó que Lecture 05 no tenía términos disponibles en el glosario utilizado durante las pruebas.
+
+Esta ausencia no implica que la sesión no exista dentro del curso.
+
+##### 7.2. Resultados de pruebas directas
+
+| ID | Escenario | Resultado observado | Estado |
+|---|---|---|---|
+| TC-I53 | Lecture 02 | Pregunta sobre LoRA y definición correspondiente al glosario | PASS |
+| TC-I54 | Lecture 99 | Mensaje JSON de ausencia de términos | PASS |
+| TC-I55 | Lecture 0 | Mensaje JSON para Lecture 00 | PASS |
+| TC-I56 | Lecture -1 | Mensaje JSON para Lecture -1 | PASS |
+| TC-I57 | Argumento `"abc"` | ValueError durante el formateo | FAIL |
+| TC-I58 | Argumento omitido | TypeError por argumento obligatorio | PASS |
+| TC-I59 | 30 ejecuciones de Lecture 02 | Resultados consistentes con el glosario | PASS |
+| TC-I61 | Lecture 05 | Mensaje JSON de ausencia de términos | PASS |
+
+##### 7.3. Validación de consistencia y aleatoriedad
+
+Para TC-I59 se ejecutó `make_quiz(2)` treinta veces, verificando que cada pregunta y respuesta correspondiera a una entrada válida del glosario.
+
+```text
+Total ejecuciones: 30
+Preguntas diferentes: 12
+TC-I59: PASS
+```
+
+| Indicador | Resultado |
+|---|---:|
+| Ejecuciones válidas | 30/30 |
+| Términos diferentes obtenidos | 12 |
+| Términos disponibles en Lecture 02 | 12 |
+| Cobertura de términos en la muestra | 100 % |
+
+Se comprobó la consistencia de las respuestas y se obtuvieron todos los términos disponibles para Lecture 02 dentro de la muestra ejecutada.
+
+No se evaluó estadísticamente la uniformidad de la distribución aleatoria.
+
+##### 7.4. Hallazgo de validación de tipos
+
+Durante TC-I57 se ejecutó:
+
+```powershell
+uv run python -c "from app.tools import make_quiz; print(make_quiz('abc'))"
+```
+
+Resultado:
+
+```text
+ValueError: Unknown format code 'd' for object of type 'str'
+```
+
+La anotación `lecture: int` no realiza por sí misma una validación de tipos durante una invocación directa de Python.
+
+La función acepta inicialmente el argumento y posteriormente genera una excepción durante el formateo del mensaje.
+
+Se registró OBS-I11 como un hallazgo de robustez de la función. El resultado FAIL corresponde a un criterio adicional de validación controlada de tipos, no al incumplimiento del requisito principal de la actividad.
+
+#### 8. MCP Integration Testing
+
+Se verificó la disponibilidad del SDK de MCP y se realizaron pruebas directas de comunicación cliente-servidor mediante `ClientSession`, `StdioServerParameters` y `stdio_client`.
+
+El servidor fue iniciado utilizando el intérprete Python del entorno activo y el módulo `app.mcp_server`.
+
+Estas pruebas no requirieron la intervención de Gemini ni consumieron tokens del LLM.
+
+##### 8.1. TC-I62 — Valid Argument
+
+Se invocó directamente la herramienta:
+
+```python
+result = await session.call_tool(
+    "make_quiz",
+    arguments={"lecture": 2}
+)
+```
+
+En la ejecución satisfactoria se obtuvo una pregunta sobre Preentrenamiento.
+
+La respuesta MCP contenía:
+
+```json
+{
+  "is_error": false,
+  "result_type": "complete"
+}
+```
+
+Se verificó la presencia de la pregunta y su respuesta tanto en `content` como en `structured_content`.
+
+La sesión finalizó satisfactoriamente.
+
+```text
+TC-I62: PASS
+```
+
+##### 8.2. TC-I63 — Invalid Data Type
+
+Se envió un argumento de tipo string:
+
+```python
+result = await session.call_tool(
+    "make_quiz",
+    arguments={"lecture": "abc"}
+)
+```
+
+Evidencia:
+
+```text
+Error executing tool make_quiz: 1 validation error for make_quizArguments
+lecture
+  Input should be a valid integer, unable to parse string as an integer
+  [type=int_parsing, input_value='abc', input_type=str]
+```
+
+La respuesta presentó:
+
+```json
+{
+  "structured_content": null,
+  "is_error": true,
+  "result_type": "complete"
+}
+```
+
+```text
+TC-I63: PASS - Invalid argument rejected
+```
+
+Se confirmó que la capa de validación utilizada por el servidor MCP rechazó el argumento incorrecto mediante Pydantic.
+
+##### 8.3. TC-I64 — Missing Required Argument
+
+Se invocó la herramienta sin proporcionar el argumento obligatorio:
+
+```python
+result = await session.call_tool(
+    "make_quiz",
+    arguments={}
+)
+```
+
+Evidencia:
+
+```text
+Error executing tool make_quiz: 1 validation error for make_quizArguments
+lecture
+  Field required [type=missing, input_value={}, input_type=dict]
+```
+
+La respuesta presentó:
+
+```json
+{
+  "structured_content": null,
+  "is_error": true,
+  "result_type": "complete"
+}
+```
+
+```text
+TC-I64: PASS - Missing argument rejected
+```
+
+##### 8.4. Comparación entre invocación directa e integración MCP
+
+| Escenario | Python directo | MCP |
+|---|---|---|
+| Argumento válido | PASS | PASS |
+| Tipo incorrecto | FAIL | PASS |
+| Argumento obligatorio omitido | PASS | PASS |
+
+La validación mediante Pydantic mitiga el hallazgo OBS-I11 para el argumento incorrecto probado a través de MCP.
+
+Sin embargo, el riesgo residual permanece cuando la función es invocada directamente desde Python.
+
+No se modificó la implementación original para agregar validación explícita de tipos.
+
+Resultado de integración MCP: 3 de 3 casos aprobados.
+
+#### 9. Regression Testing
+
+Se ejecutó nuevamente la suite automatizada existente:
+
+```powershell
+uv run pytest -q
+```
+
+Resultado:
+
+```text
+..................... [100%]
+21 passed, 1 warning in 7.44s
+```
+
+| Indicador | Nivel básico | Nivel de implementación |
+|---|---:|---:|
+| Passed | 21 | 21 |
+| Failed | 0 | 0 |
+| Warnings | 1 | 1 |
+| Tiempo de ejecución | 7,88 s | 7,44 s |
+| Pass rate | 100 % | 100 % |
+
+No se identificaron regresiones en las funcionalidades cubiertas por la suite existente.
+
+La advertencia relacionada con los permisos de `.pytest_cache` volvió a presentarse:
+
+```text
+PytestCacheWarning: could not create cache path
+[WinError 5] Acceso denegado
+```
+
+Se mantuvo OBS-B02 como una observación ambiental abierta y no bloqueante.
+
+La diferencia observada en el tiempo de ejecución no constituye evidencia suficiente de una mejora de rendimiento.
+
+Resultado TC-I60: PASS.
+
+#### 10. QA Execution Report
+
+##### 10.1. Matriz consolidada
+
+| Rango de validaciones | Actividad | Total | PASS | FAIL |
+|---|---|---:|---:|---:|
+| TC-I01 a TC-I08 | Revisión de implementación | 8 | 8 | 0 |
+| TC-I09 a TC-I12 | Registro en servidor MCP | 4 | 4 | 0 |
+| TC-I13 a TC-I18 | Tool Discovery | 6 | 6 | 0 |
+| TC-I19 a TC-I25 | Happy Path | 7 | 7 | 0 |
+| TC-I26 a TC-I34 | Negative Path mediante return | 9 | 9 | 0 |
+| TC-I35 a TC-I39 | Revisión de modificación temporal | 5 | 5 | 0 |
+| TC-I40 a TC-I47 | Negative Path mediante raise | 8 | 8 | 0 |
+| TC-I48 a TC-I52 | Restauración de return | 5 | 5 | 0 |
+| TC-I53 a TC-I64 | Additional QA Testing | 12 | 11 | 1 |
+| Total | | 64 | 63 | 1 |
+
+- Execution progress: 100 %.
+- Pass rate final: 98,44 %.
+- Failed rate final: 1,56 %.
+- Bloqueos activos: 0.
+
+Las métricas representan el último estado de cada validación, incluyendo revisiones de código, criterios de aceptación y casos de prueba. No representan 64 pruebas automatizadas independientes.
+
+##### 10.2. Historial de reejecuciones
+
+| Escenario | Primer intento | Reejecución |
+|---|---|---|
+| Negative Path mediante return | 5 PASS, 1 FAIL, 3 BLOCKED | 9 PASS |
+| TC-I53 | BLOCKED | PASS |
+| TC-I62 | BLOCKED | PASS |
+
+Se conservaron los resultados históricos para garantizar la trazabilidad de los fallos y bloqueos observados.
+
+Los intentos adicionales no se contabilizaron como nuevos casos independientes.
+
+##### 10.3. Resultados de pruebas adicionales
+
+| Categoría | Total | PASS | FAIL |
+|---|---:|---:|---:|
+| Direct Function Testing | 8 | 7 | 1 |
+| MCP Integration Testing | 3 | 3 | 0 |
+| Regression Testing | 1 | 1 | 0 |
+| Total | 12 | 11 | 1 |
+
+Pass rate: 91,67 %.
+
+Las 21 pruebas de pytest constituyen la evidencia del caso TC-I60 y se contabilizan de manera independiente de la matriz anterior.
+
+#### 11. Findings and Incident Management
+
+##### 11.1. Observaciones técnicas
+
+| ID | Observación | Estado |
+|---|---|---|
+| OBS-I01 | Selección aleatoria de términos mediante `random.choice` | Comportamiento esperado, validado en la muestra |
+| OBS-I02 | Ausencia de restricción explícita de rango | Observado; manejo funcional validado para valores probados |
+| OBS-I03 | Diferentes estructuras JSON para éxito y ausencia de términos | Riesgo potencial de consistencia |
+| OBS-I04 | La herramienta devuelve pregunta y respuesta simultáneamente | Riesgo potencial de revelar la respuesta |
+| OBS-I05 | Selección inesperada de herramienta en el escenario negativo | Observado en 1 de 2 ejecuciones |
+| OBS-I06 | Atribución inesperada Lecture 00 | Observado |
+| OBS-I07 | Mensaje personalizado de excepción no visible en el trace | Limitación de observabilidad |
+| OBS-I08 | Mayor consumo de tokens asociado al fallback | Observado en la comparación experimental |
+| OBS-I09 | Atribución Lecture 06 durante el escenario negativo mediante raise | Observado |
+| OBS-I10 | Posible confusión entre sesiones con resúmenes y sesiones con términos | Coincidencia factual verificada; riesgo potencial de grounding |
+| OBS-I11 | Ausencia de validación explícita de tipos en la función Python | Mitigado parcialmente mediante MCP |
+| OBS-B02 | Advertencia de permisos de pytest | Reproducido; abierto y no bloqueante |
+
+No todas las observaciones constituyen defectos funcionales confirmados. Algunas corresponden a riesgos potenciales, comportamientos esperados o limitaciones del entorno y de la evidencia disponible.
+
+##### 11.2. Incidencias durante las pruebas
+
+**INC-003 — PowerShell Command Quoting**
+
+Durante el primer intento de TC-I53 se presentó un error de sintaxis:
+
+```text
+SyntaxError: '[' was never closed
+```
+
+La causa correspondió al manejo de comillas anidadas en el comando de prueba.
+
+Se corrigió el comando y se obtuvo una ejecución satisfactoria.
+
+Estado: resuelto.
+
+**INC-004 — MCP SDK Compatibility**
+
+Durante el primer intento de TC-I62 se recibió correctamente la respuesta MCP, pero el script de validación generó una excepción:
+
+```text
+AttributeError: 'CallToolResult' object has no attribute 'isError'.
+Did you mean: 'is_error'?
+```
+
+Se corrigió el atributo utilizado en la aserción:
+
+```python
+assert not result.is_error
+```
+
+Adicionalmente, se ubicó la impresión del resultado PASS después del cierre de la sesión y del transporte, para verificar la finalización satisfactoria del script.
+
+Estado: resuelto.
+
+Ambas incidencias correspondieron a los scripts de prueba y no se identificó impacto funcional sobre la implementación de `make_quiz`.
+
+#### 12. Token Usage Analysis
+
+##### 12.1. Consumo del nivel de implementación
+
+| Escenario | Input | Output | Total |
+|---|---:|---:|---:|
+| Happy Path | 5.671 | 154 | 5.825 |
+| Negative Path — Return, intento 1 | 5.659 | 105 | 5.764 |
+| Negative Path — Return, intento 2 | 5.635 | 93 | 5.728 |
+| Negative Path — Raise | 8.547 | 167 | 8.714 |
+| Total | 25.512 | 519 | 26.031 |
+
+Se realizaron cuatro consultas al LLM durante el nivel de implementación.
+
+Las pruebas directas de Python, las pruebas de integración MCP y la ejecución de pytest no consumieron tokens del LLM.
+
+##### 12.2. Consumo acumulado de Lecture 06
+
+| Etapa | Consultas al LLM | Tokens |
+|---|---:|---:|
+| Práctica oficial | 3 | 9.786 |
+| Nivel básico | 1 | 6.300 |
+| Nivel de implementación | 4 | 26.031 |
+| Total acumulado | 8 | 42.117 |
+
+Los valores corresponden a las consultas exitosamente ejecutadas y con métricas de uso disponibles en los traces.
+
+No se realizó una estimación monetaria del consumo.
+
+#### 13. Limitaciones
+
+- El comportamiento del agente puede variar entre ejecuciones con el mismo prompt.
+- La comparación entre `return` y `raise` se basa en una ejecución comparable por modalidad.
+- Los traces del agente presentan retornos truncados, lo que limita la inspección del contenido completo recibido por el modelo.
+- La validación mediante MCP fue comprobada para los argumentos específicos seleccionados; no representa una evaluación exhaustiva de todas las combinaciones de entrada.
+- La función Python conserva el riesgo residual identificado en TC-I57.
+- Las pruebas adicionales fueron ejecutadas mediante comandos y scripts temporales, sin incorporarlas permanentemente a la suite automatizada.
+- La aprobación de las 21 pruebas existentes no garantiza cobertura completa de `make_quiz`.
+- No se realizaron pruebas de carga, concurrencia, latencia ni distribución estadística de la selección aleatoria.
+- El warning de permisos de pytest permanece abierto.
+- El directorio residual `.pytest_temp_lec05/` permanece fuera del alcance de los cambios.
+
+#### 14. Conclusiones y aprendizaje
+
+El nivel de implementación permitió comprobar que MCP facilita la reutilización de herramientas previamente desarrolladas y su integración dinámica con agentes basados en LLM.
+
+Se identificó que la exposición correcta de una herramienta no garantiza que el agente la seleccione de manera consistente. Por esta razón, resulta importante diferenciar las pruebas funcionales del agente de las pruebas directas de la herramienta y de las pruebas de integración del protocolo.
+
+La comparación entre `return` y `raise` permitió observar diferentes mecanismos de tratamiento de errores. En el escenario evaluado, el uso de `raise` estuvo asociado con una llamada adicional a herramientas y un mayor consumo de tokens.
+
+También se comprobó que la validación de argumentos mediante Pydantic proporciona una capa de protección frente a determinados argumentos incorrectos, aunque no sustituye necesariamente las validaciones requeridas cuando la función se utiliza directamente desde Python.
+
+Desde la perspectiva de Quality Assurance, el ejercicio permitió aplicar técnicas de revisión de código, pruebas positivas y negativas, análisis de valores límite, partición de equivalencia, pruebas de integración, análisis de fallos, regresión y seguimiento de métricas.
+
+Se decidió conservar la implementación original mediante `return`, documentar los riesgos residuales y mantener la trazabilidad de todos los resultados observados.
+
+**Resultado final del nivel de implementación: PASS respecto a los requisitos de la actividad, con un hallazgo residual no bloqueante en las pruebas adicionales de robustez.**
