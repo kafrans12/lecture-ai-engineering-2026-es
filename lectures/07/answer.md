@@ -441,6 +441,421 @@ La infraestructura quedó desplegada y operativa, con una línea base sin drift 
 - Resultados básicos (funcionamiento, acceso, arquitectura y estimación mensual)
 - Uso de IA y verificaciones propias
 
+
+### Resultados básicos
+
+#### 1. Funcionamiento de la aplicación
+
+Se verificó el funcionamiento de SimpleChat mediante una prueba
+End-to-End, desde la autenticación del usuario hasta la generación
+de una respuesta utilizando Amazon Bedrock.
+
+Pregunta utilizada como línea base:
+
+> Explica qué es la inteligencia artificial y cuál es la diferencia
+> entre inteligencia artificial y machine learning. Responde en un
+> máximo de 100 palabras.
+
+La aplicación generó una respuesta coherente, relevante, en español
+y dentro del límite de palabras solicitado.
+
+| Indicador | Resultado observado |
+|---|---|
+| Fecha | 2026-12-06 |
+| Hora de respuesta UTC | 17:47:54.325 |
+| Región configurada | us-east-1 |
+| Modelo | us.amazon.nova-lite-v1:0 |
+| Tokens de entrada | 31 |
+| Tokens de salida | 94 |
+| Tokens totales | 125 |
+| Tokens leídos desde caché | 0 |
+| Tokens escritos en caché | 0 |
+| Duración Lambda | 5758.99 ms |
+| Duración facturada | 6104 ms |
+| Duración de inicialización | 344.59 ms |
+| Memoria asignada | 128 MB |
+| Memoria máxima utilizada | 92 MB |
+| Motivo de finalización | end_turn |
+| Resultado funcional | PASS |
+
+Durante la ejecución se presentó una ThrottlingException al intentar
+utilizar Bedrock directamente desde la cuenta del estudiante.
+
+La aplicación activó el mecanismo de fallback mediante el rol
+compartido temporal y consiguió generar la respuesta correctamente.
+
+Este comportamiento permitió verificar la recuperación ante una
+restricción externa de disponibilidad.
+
+#### 2. Control de acceso y autenticación
+
+Se verificaron los mecanismos de autenticación y autorización
+mediante pruebas positivas, negativas y consultas de configuración.
+
+| Escenario | Resultado observado | Estado |
+|---|---|---|
+| Acceso anónimo mediante CloudFront | Formulario de autenticación visible | PASS |
+| Acceso al chat sin iniciar sesión | Dashboard no disponible | PASS |
+| Autenticación con credenciales válidas | Acceso exitoso al chat | PASS |
+| Cambio de contraseña temporal | Cambio obligatorio exitoso | PASS |
+| Autenticación con credenciales inválidas | Incorrect username or password. | PASS |
+| Solicitud POST sin token | HTTP 401 Unauthorized | PASS |
+| Solicitud autenticada mediante E2E | Respuesta exitosa del modelo | PASS |
+| Acceso anónimo directo a index.html en S3 | HTTP 403 Forbidden | PASS |
+| Restricción de autorregistro | AllowAdminCreateUserOnly = true | PASS |
+| Cierre de sesión | Retorno al formulario de autenticación | PASS con observaciones |
+
+La interfaz de autenticación distribuida mediante CloudFront es
+públicamente accesible. Sin embargo, el acceso al chat requiere
+autenticación mediante Amazon Cognito.
+
+La API utiliza un autorizador de Cognito para validar las solicitudes
+POST. Una solicitud sin token fue rechazada con HTTP 401 y no se
+observaron nuevas ejecuciones Lambda en los registros consultados.
+
+El registro autónomo de usuarios se encuentra deshabilitado.
+La configuración efectiva del User Pool fue verificada mediante:
+
+```bash
+aws cognito-idp describe-user-pool \
+  --user-pool-id "$(terraform output -raw user_pool_id)" \
+  --query 'UserPool.AdminCreateUserConfig.AllowAdminCreateUserOnly' \
+  --output json
+```
+
+Resultado:
+
+```text
+true
+```
+
+Los usuarios deben ser creados mediante mecanismos administrativos
+autorizados.
+
+Durante la prueba con credenciales inválidas se presentó un mensaje
+genérico de autenticación, sin revelar explícitamente si el correo
+se encontraba registrado.
+
+Durante el cierre de sesión se observó el retorno al formulario de
+autenticación. El campo de contraseña permaneció diligenciado y
+enmascarado, posiblemente debido al autocompletado del navegador.
+
+No se confirmó un defecto de seguridad asociado a este comportamiento.
+
+Limitaciones:
+
+- No se ejecutaron pruebas con tokens expirados o manipulados.
+- No se verificó directamente la revocación de tokens después del logout.
+- No se ejecutó una solicitud directa de autorregistro contra Cognito.
+- La persistencia del cierre de sesión después de recargar la página
+  quedó pendiente de confirmación.
+- El mensaje genérico de autenticación no demuestra por sí solo
+  protección completa contra enumeración de usuarios.
+
+#### 3. Relación entre arquitectura y estado de Terraform
+
+Se ejecutó:
+
+```bash
+terraform state list
+```
+
+Se identificaron 44 entradas en el estado:
+
+- 36 recursos administrados por Terraform.
+- 8 fuentes de datos.
+
+| Servicio | Recursos administrados | Responsabilidad |
+|---|---:|---|
+| API Gateway | 17 | Recepción, autorización e integración de solicitudes |
+| S3 | 8 | Almacenamiento y configuración del frontend |
+| Cognito | 3 | Autenticación y gestión de usuarios |
+| IAM | 3 | Permisos y relaciones de confianza |
+| Lambda | 2 | Procesamiento de solicitudes y permiso de invocación |
+| CloudFront | 2 | Distribución del frontend y acceso al origen |
+| CloudWatch | 1 | Almacenamiento de registros |
+| Total | 36 | |
+
+El inventario coincide cuantitativamente con los recursos
+identificados durante el plan y el despliegue de la práctica.
+
+La última línea del despliegue fue:
+
+```text
+Apply complete! Resources: 36 added, 0 changed, 0 destroyed.
+```
+
+Las ocho fuentes de datos corresponden a consultas de información,
+generación de documentos de políticas y preparación del paquete
+de despliegue de Lambda.
+
+Estas fuentes de datos no representan recursos adicionales
+aprovisionados.
+
+Amazon Bedrock no aparece como recurso independiente en el estado,
+debido a que se consume como servicio administrado mediante API.
+
+El bucket S3 utilizado para almacenar el estado remoto de Terraform
+fue creado mediante un script independiente, por lo que no forma
+parte de los 36 recursos administrados por esta configuración.
+
+En total se aprovisionaron 37 recursos de infraestructura,
+considerando los 36 administrados y el bucket de estado remoto.
+
+El flujo lógico de la arquitectura es:
+
+- El navegador obtiene el frontend mediante CloudFront.
+- CloudFront accede a los archivos privados almacenados en S3.
+- Cognito autentica al usuario.
+- El frontend envía la solicitud y el token a API Gateway.
+- API Gateway valida la autorización e invoca Lambda.
+- Lambda procesa la solicitud y consume Amazon Bedrock.
+- IAM proporciona los permisos requeridos.
+- CloudWatch almacena los registros de ejecución.
+
+La consulta del estado confirma el inventario registrado, pero no
+garantiza por sí sola el funcionamiento efectivo de cada recurso.
+
+#### 4. Estimación mensual del coste de inferencia
+
+Se utilizó el escenario de referencia propuesto en el ejercicio:
+
+- 100 usuarios.
+- 10 preguntas diarias por usuario.
+- 20 días de actividad mensual.
+
+Solicitudes mensuales:
+
+100 × 10 × 20 = 20 000 solicitudes.
+
+La estimación utiliza los tokens observados en la prueba E2E.
+
+| Indicador | Por solicitud | Proyección mensual |
+|---|---:|---:|
+| Tokens de entrada | 31 | 620 000 |
+| Tokens de salida | 94 | 1 880 000 |
+| Tokens totales | 125 | 2 500 000 |
+
+Tarifas de referencia de Amazon Nova Lite:
+
+| Tipo de token | USD por millón de tokens |
+|---|---:|
+| Entrada | 0.06 |
+| Salida | 0.24 |
+
+Fuente de referencia:
+
+https://aws.amazon.com/bedrock/pricing/
+
+Fórmula:
+
+Coste mensual = solicitudes ×
+(tokens de entrada × precio por token de entrada +
+tokens de salida × precio por token de salida).
+
+Resultados:
+
+- Entrada: 620 000 / 1 000 000 × 0.06 = USD 0.0372.
+- Salida: 1 880 000 / 1 000 000 × 0.24 = USD 0.4512.
+- Coste mensual de inferencia: USD 0.4884.
+- Coste por solicitud: USD 0.00002442.
+
+Los tokens de salida representan aproximadamente el 92.38 %
+del coste estimado de inferencia.
+
+El historial de conversación puede incrementar progresivamente
+los tokens de entrada, por lo que el coste real dependerá de
+la longitud y cantidad de interacciones.
+
+La tarifa utilizada es un valor de referencia y no una
+cotización contractual del perfil de inferencia.
+
+#### 5. Estimación mensual de costes de infraestructura
+
+Para AWS Lambda se utilizaron los siguientes valores:
+
+- Invocaciones mensuales: 20 000.
+- Memoria asignada: 128 MB, equivalente a 0.125 GB.
+- Duración facturada observada: 6.104 segundos.
+- Consumo mensual estimado: 15 260 GB-segundo.
+- Tarifa de referencia x86: USD 0.0000166667 por GB-segundo.
+- Tarifa por solicitudes: USD 0.20 por millón.
+
+Cálculo:
+
+20 000 × 6.104 × 0.125 = 15 260 GB-segundo.
+
+Coste de procesamiento: USD 0.25433.
+
+Coste de solicitudes: USD 0.004.
+
+Coste mensual estimado de Lambda: USD 0.25833.
+
+Adicionalmente, se verificó el nivel efectivo del User Pool:
+
+```bash
+aws cognito-idp describe-user-pool \
+  --user-pool-id "$(terraform output -raw user_pool_id)" \
+  --query 'UserPool.UserPoolTier' \
+  --output text
+```
+
+Resultado:
+
+```text
+ESSENTIALS
+```
+
+Se consolidó la siguiente estimación antes de aplicar descuentos
+o beneficios de la capa gratuita:
+
+| Servicio | Base de cálculo | USD/mes |
+|---|---|---:|
+| Bedrock | 2.5 millones de tokens | 0.4884 |
+| Lambda | 20 000 invocaciones y 15 260 GB-segundo | 0.2583 |
+| API Gateway REST | 20 000 solicitudes | 0.0700 |
+| S3 almacenamiento | 0.01 GB | 0.0002 |
+| S3 GET | 8 000 solicitudes | 0.0032 |
+| S3 PUT | 100 solicitudes | 0.0005 |
+| CloudFront tráfico | 1 GB | 0.0850 |
+| CloudFront HTTPS | 8 000 solicitudes | 0.0080 |
+| Cognito Essentials | 100 MAU, valoración bruta | 1.5000 |
+| CloudWatch ingestión | 0.04 GB | 0.0200 |
+| CloudWatch almacenamiento | Retención de 7 días | 0.0003 |
+| IAM | Sin cargo directo | 0.0000 |
+| Total aproximado | Antes de beneficios | 2.4339 |
+
+El coste mensual bruto estimado es de aproximadamente USD 2.43.
+
+Si se aplicaran únicamente los beneficios disponibles de Lambda
+y Cognito, el escenario ilustrativo se reduciría aproximadamente
+a USD 0.68 mensuales.
+
+No se verificó la disponibilidad efectiva de estos beneficios
+en la cuenta del estudiante.
+
+Fuentes de referencia:
+
+- https://aws.amazon.com/bedrock/pricing/
+- https://aws.amazon.com/lambda/pricing/
+- https://aws.amazon.com/api-gateway/pricing/
+- https://aws.amazon.com/s3/pricing/
+- https://aws.amazon.com/cloudfront/pricing/
+- https://aws.amazon.com/cognito/pricing/
+- https://aws.amazon.com/cloudwatch/pricing/
+
+Limitaciones de la estimación:
+
+- Se utilizó una única muestra real de inferencia.
+- Los volúmenes de almacenamiento, tráfico y solicitudes S3
+  y CloudFront son supuestos de planificación.
+- Se estimaron aproximadamente 2 KB de registros por invocación.
+- Algunas tarifas son valores de referencia sujetos a región,
+  modalidad de servicio y actualización.
+- La duración facturada incluye el comportamiento observado
+  durante una ejecución con inicialización y fallback.
+- No se cuantificaron separadamente las solicitudes OPTIONS,
+  la transferencia de salida de API Gateway ni todos los
+  costes asociados al bucket de estado remoto.
+- El consumo de Bedrock mediante el rol compartido puede
+  atribuirse a una cuenta diferente.
+- La estimación no representa una factura real de AWS.
+
+#### 6. Aplicación de conceptos de Lecture 07
+
+Se realizó un ejercicio teórico de concurrencia mediante
+Little's Law:
+
+L = lambda × W.
+
+Suponiendo ocho horas de actividad diaria:
+
+- Solicitudes diarias: 1 000.
+- Tasa media de llegada: 0.03472 solicitudes por segundo.
+- Duración Lambda observada: 5.75899 segundos.
+- Concurrencia media estimada: aproximadamente 0.20.
+
+Este resultado representa una estimación bajo condiciones
+estables y no permite determinar la concurrencia máxima,
+los picos de demanda ni la capacidad efectiva del sistema.
+
+No se ejecutaron pruebas de carga.
+
+#### 7. Resultados de QA del nivel Básico
+
+| ID | Validación | Estado |
+|---|---|---|
+| TC-B01 | Acceso sin autenticación | PASS |
+| TC-B02 | Restricción de autorregistro en Cognito | PASS |
+| TC-B03 | Arquitectura frente al estado Terraform | PASS |
+| TC-B04 | Estimación mensual de inferencia | PASS con observaciones |
+| TC-B05 | Estimación de costes de infraestructura | PASS con observaciones |
+| TC-B06 | Nivel efectivo de Cognito | PASS |
+| TC-B07 | Autenticación con credenciales inválidas | PASS |
+| TC-B08 | Cierre de sesión | PASS con observaciones |
+| TC-B09 | Persistencia del cierre de sesión | Pendiente de confirmación |
+
+Métricas del nivel Básico:
+
+- Validaciones diseñadas: 9.
+- Validaciones con resultado confirmado: 8.
+- Validaciones aprobadas: 8.
+- Validaciones fallidas: 0.
+- Validaciones pendientes de confirmación: 1.
+- Tasa de aprobación sobre resultados confirmados: 100 %.
+- Nuevas inferencias ejecutadas: 0.
+- Nuevos defectos funcionales confirmados: 0.
+- Cobertura de requisitos obligatorios del nivel Básico: 100 %.
+
+La validación pendiente corresponde a una prueba complementaria
+de seguridad y no impide completar los requisitos obligatorios
+del nivel Básico.
+
+#### 8. Métricas acumuladas de Lecture 07
+
+| Indicador | Práctica | Básico | Acumulado |
+|---|---:|---:|---:|
+| Validaciones con resultado confirmado | 71 | 8 | 79 |
+| Aprobadas | 70 | 8 | 78 |
+| Fallidas | 1 | 0 | 1 |
+| Ejecuciones con resultado registrado | 72 | 8 | 80 |
+| Tasa de aprobación | 98.59 % | 100 % | 98.73 % |
+| Defectos funcionales confirmados | 0 | 0 | 0 |
+| Hallazgos de seguridad IAM | 1 | 0 | 1 |
+| Consultas exitosas de la aplicación | 1 | 0 | 1 |
+| Tokens de consultas exitosas | 125 | 0 | 125 |
+
+Las validaciones incluyen controles de configuración, infraestructura,
+seguridad, funcionamiento y análisis de costes. No corresponden
+exclusivamente a pruebas funcionales automatizadas.
+
+Los controles de entrega mediante Git y GitHub se contabilizan
+separadamente.
+
+#### 9. Uso de IA y verificaciones propias
+
+Se utilizó ChatGPT como asistente para:
+
+- Diseñar escenarios de validación desde la perspectiva de QA.
+- Relacionar los resultados con los conceptos de Lecture 07.
+- Interpretar configuraciones de AWS y salidas de Terraform.
+- Analizar registros de CloudWatch y consumo de tokens.
+- Construir estimaciones de costes operativos.
+- Identificar riesgos, limitaciones y oportunidades de mejora.
+- Organizar la documentación y trazabilidad de las evidencias.
+
+Las pruebas funcionales, consultas de configuración y comandos
+fueron ejecutados personalmente por la estudiante.
+
+Los resultados observados fueron contrastados con las evidencias
+obtenidas durante la práctica y el Homework Básico.
+
+Se diferenciaron los resultados observados, las estimaciones
+teóricas, los supuestos y las validaciones pendientes.
+
+No se realizaron modificaciones de infraestructura durante
+el nivel Básico.
+
 ### Implementación
 
 - Cambio y razón
