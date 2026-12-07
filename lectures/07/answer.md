@@ -2568,14 +2568,285 @@ Se completaron 23 validaciones de QA, todas aprobadas dentro del alcance estable
 
 **Infraestructura disponible para continuar con Homework Avanzado 1.**
 
-### Avanzado 1
+### Avanzado 1 — Cambio del proveedor del LLM
 
-- Proveedor y modelo
-- Autenticación y formato de solicitudes/respuestas
-- Cómo proporcionaste la clave (sin incluirla)
-- Fallo observado, causa y fundamento de la corrección
-- Resultado, por ejemplo, en los registros
-- Restauración para Avanzado 2 (línea final del plan y `Using model:`)
+#### 1. Proveedor y modelo
+
+Se sustituyó Amazon Bedrock (`us.amazon.nova-lite-v1:0`) por Google Gemini (`gemini-3.5-flash-lite`), utilizando la API REST `generateContent`.
+
+Antes de modificar la aplicación, se realizó una solicitud independiente mediante `curl` para comprobar la disponibilidad del modelo, la autenticación y la estructura de la respuesta.
+
+La solicitud fue exitosa, con los siguientes resultados:
+
+- Tokens de entrada: 12.
+- Tokens de salida: 78.
+- Tokens totales: 90.
+- Motivo de finalización: `STOP`.
+
+#### 2. Autenticación y formato de solicitudes/respuestas
+
+Se modificó `simplechat/lambda/index.py` para consumir la API de Gemini mediante HTTPS, utilizando `urllib.request`, sin incorporar dependencias externas adicionales.
+
+La autenticación se realizó mediante el encabezado `x-goog-api-key`.
+
+Se adaptaron las estructuras de comunicación entre proveedores:
+
+| Amazon Bedrock | Google Gemini |
+|---|---|
+| `invoke_model` | `generateContent` |
+| `messages` | `contents` |
+| `content` | `parts` |
+| `assistant` | `model` |
+| `inferenceConfig` | `generationConfig` |
+| `maxTokens` | `maxOutputTokens` |
+| `output.message.content` | `candidates[0].content.parts` |
+| `usage` | `usageMetadata` |
+| `stopReason` | `finishReason` |
+
+Se conservaron los parámetros de inferencia para facilitar la comparación:
+
+- Maximum output tokens: 512.
+- Temperature: 0.7.
+- Top P: 0.9.
+- Stop sequences: lista vacía.
+
+Se configuró un timeout HTTP de 20 segundos, considerando los límites de API Gateway (29 segundos) y Lambda (30 segundos).
+
+Se mantuvo el contrato original con el frontend, incluyendo `success`, `response` y `conversationHistory`. La transformación del rol `assistant` a `model` se realizó exclusivamente durante la construcción de la solicitud a Gemini.
+
+#### 3. Gestión segura de la API Key
+
+La API Key se proporcionó inicialmente mediante la variable de entorno `GEMINI_API_KEY` y posteriormente se almacenó en AWS Secrets Manager mediante:
+
+```bash
+aws secretsmanager create-secret \
+  --name simplechat/gemini-api-key \
+  --secret-string "$GEMINI_API_KEY" \
+  --region us-east-1
+```
+
+En `simplechat/terraform/lambda.tf` se incorporaron los siguientes cambios:
+
+- Consulta de los metadatos del secreto mediante `data "aws_secretsmanager_secret"`.
+- Creación de una política IAM con el permiso `secretsmanager:GetSecretValue`, limitado al ARN del secreto.
+- Incorporación de la variable de entorno `GEMINI_SECRET_ARN` en Lambda.
+- Eliminación de los permisos de Bedrock y del rol compartido que dejaron de ser necesarios.
+- Actualización de `MODEL_ID` a `gemini-3.5-flash-lite`.
+
+La función Lambda recupera el valor mediante `boto3` y lo conserva en memoria para reutilizarlo durante las invocaciones posteriores del mismo entorno de ejecución.
+
+El valor de la API Key no se incorporó al código fuente, al frontend, a Git ni a la configuración de Terraform.
+
+Adicionalmente, se modificaron los registros de la aplicación para evitar imprimir el contenido completo de las solicitudes y respuestas, conservando las métricas necesarias para su monitoreo.
+
+#### 4. Fallos observados, causas y correcciones
+
+Durante la prueba independiente de la API de Gemini y las pruebas
+funcionales posteriores al despliegue, no se observaron errores de
+autenticación, conectividad, formato de solicitudes o respuestas,
+límites de cuota ni timeout.
+
+Como medidas preventivas:
+
+- Se incorporó el manejo de excepciones HTTP y de conexión mediante
+  `urllib.error.HTTPError` y `urllib.error.URLError`.
+- Se incorporó el registro de errores en CloudWatch para facilitar
+  su diagnóstico.
+- Se configuró un timeout HTTP de 20 segundos, considerando los
+  límites de ejecución de Lambda (30 segundos) y API Gateway
+  (29 segundos).
+
+No se realizaron pruebas de inyección deliberada de fallos, por lo
+que el comportamiento ante estos escenarios queda pendiente de
+validación.
+
+#### 5. Resultados y evidencias
+
+**Validación y despliegue de infraestructura**
+
+Se ejecutaron las validaciones de sintaxis de Python, formato y configuración de Terraform, y la revisión del plan antes del despliegue.
+
+```text
+Python syntax validation: PASS
+Backend static validation: PASS
+Success! The configuration is valid.
+```
+
+El plan presentó únicamente los cambios esperados:
+
+```text
+Plan: 1 to add, 1 to change, 1 to destroy.
+```
+
+Se guardó el plan fuera del repositorio y se utilizó para ejecutar el despliegue controlado.
+
+```text
+Apply complete! Resources: 1 added, 1 changed, 1 destroyed.
+
+model_id = "gemini-3.5-flash-lite"
+```
+
+**Pruebas funcionales**
+
+Se utilizaron los mismos prompts del baseline de Nova Lite:
+
+1. Explica qué es la generación aumentada por recuperación (RAG) en tres puntos.
+2. Con base en tu explicación anterior, dame un ejemplo práctico de su aplicación en el aseguramiento de la calidad de software (QA).
+
+Ambas interacciones fueron exitosas. Gemini respondió en español, explicó los conceptos principales de RAG y presentó un ejemplo práctico de generación de casos de prueba utilizando documentación de Jira, Confluence y Git.
+
+Se observó coherencia con el contexto conversacional anterior y se conservó el funcionamiento del frontend sin modificaciones.
+
+**Evidencias de CloudWatch**
+
+Primera interacción — Cold start:
+
+```text
+Using model: gemini-3.5-flash-lite
+Calling Gemini generateContent API
+Gemini API key retrieved successfully
+Gemini token usage: {"inputTokens": 18, "outputTokens": 199, "totalTokens": 217}
+Gemini finish reason: STOP
+
+Duration: 11655.04 ms
+Billed Duration: 12043 ms
+Memory Size: 128 MB
+Max Memory Used: 91 MB
+Init Duration: 387.21 ms
+```
+
+Segunda interacción — Warm start:
+
+```text
+Using model: gemini-3.5-flash-lite
+Calling Gemini generateContent API
+Gemini token usage: {"inputTokens": 245, "outputTokens": 403, "totalTokens": 648}
+Gemini finish reason: STOP
+
+Duration: 10199.48 ms
+Billed Duration: 10200 ms
+Memory Size: 128 MB
+Max Memory Used: 92 MB
+```
+
+Ambas solicitudes utilizaron el mismo entorno de ejecución de Lambda. La recuperación del secreto se registró únicamente durante la primera interacción, lo que respalda la reutilización de la API Key almacenada en memoria.
+
+**Comparación de proveedores**
+
+| Métrica | Nova Lite | Gemini Flash Lite |
+|---|---:|---:|
+| Tokens de entrada — Prompt 1 | 18 | 18 |
+| Tokens de salida — Prompt 1 | 342 | 199 |
+| Tokens totales — Prompt 1 | 360 | 217 |
+| Tokens de entrada — Prompt 2 | 390 | 245 |
+| Tokens de salida — Prompt 2 | 310 | 403 |
+| Tokens totales — Prompt 2 | 700 | 648 |
+| Total tokens de entrada | 408 | 263 |
+| Total tokens de salida | 652 | 602 |
+| Total tokens consumidos | 1060 | 865 |
+| Duration — Prompt 1 (ms) | 7851.06 | 11655.04 |
+| Duration — Prompt 2 (ms) | 2371.44 | 10199.48 |
+| Duration acumulada (ms) | 10222.50 | 21854.52 |
+| Billed Duration acumulada (ms) | 10599 | 22243 |
+| Init Duration (ms) | 375.31 | 387.21 |
+| Memoria máxima utilizada (MB) | 92 | 92 |
+| Interacciones exitosas | 2/2 | 2/2 |
+| Motivo de finalización | `end_turn` | `STOP` |
+
+Gemini reportó un 18.40 % menos de tokens totales, mientras que su tiempo acumulado de ejecución en Lambda fue un 113.79 % superior al de Nova Lite.
+
+Ambos proveedores cumplieron los criterios funcionales establecidos. Gemini presentó una primera respuesta más concisa y un ejemplo de QA más desarrollado en la segunda interacción.
+
+Se identificaron observaciones comunes relacionadas con el renderizado de Markdown y afirmaciones excesivamente categóricas sobre la capacidad de RAG para eliminar alucinaciones.
+
+**Limitaciones del experimento**
+
+- Se realizaron únicamente dos interacciones por proveedor.
+- Los proveedores utilizan diferentes tokenizadores.
+- Las métricas corresponden a la ejecución de Lambda y no a la latencia end-to-end.
+- No se calcularon costos monetarios efectivos.
+- No se realizaron pruebas de carga ni inyección deliberada de fallos.
+- La coherencia de las respuestas y el incremento de tokens de entrada respaldan la conservación del contexto, aunque no se inspeccionó directamente el payload enviado durante las pruebas.
+
+Los resultados corresponden a las condiciones observadas durante el experimento y no constituyen un benchmark generalizable.
+
+#### 6. Restauración para Avanzado 2
+
+Antes de restaurar la implementación original, se generó un respaldo
+temporal de los cambios realizados en `index.py` y `lambda.tf`
+mediante `git diff`, almacenado fuera del repositorio.
+
+Se restauraron los siguientes archivos:
+
+- `simplechat/lambda/index.py`.
+- `simplechat/terraform/lambda.tf`.
+- `simplechat/terraform/terraform.tfvars` (manualmente, por no estar
+  bajo seguimiento de Git).
+
+Se recuperó la configuración original del modelo:
+
+```hcl
+model_id = "us.amazon.nova-lite-v1:0"
+```
+
+La validación de Terraform fue exitosa:
+
+```text
+Success! The configuration is valid.
+```
+
+El plan de restauración contempló exclusivamente:
+
+- Creación de la política IAM de Bedrock.
+- Actualización del código y las variables de entorno de Lambda.
+- Eliminación de la política IAM de acceso al secreto de Gemini.
+
+```text
+Plan: 1 to add, 1 to change, 1 to destroy.
+```
+
+Se guardó el plan y se aplicó de manera controlada:
+
+```text
+Apply complete! Resources: 1 added, 1 changed, 1 destroyed.
+
+model_id = "us.amazon.nova-lite-v1:0"
+```
+
+**Validación funcional posterior a la restauración**
+
+Se ejecutaron nuevamente los dos prompts utilizados durante el
+baseline y la integración de Gemini.
+
+Ambas interacciones fueron exitosas, conservando el funcionamiento
+del frontend y el contexto conversacional.
+
+Los registros de CloudWatch confirmaron la restauración del modelo:
+
+```text
+Initialized Bedrock client in region: us-east-1
+Using model: us.amazon.nova-lite-v1:0
+```
+
+Se verificó la invocación de `invoke_model`, el funcionamiento del
+mecanismo de fallback al rol compartido y la finalización natural
+de ambas respuestas (`end_turn`).
+
+No se identificaron regresiones funcionales en los escenarios
+ejecutados.
+
+**Resultado final de Terraform plan**
+
+```text
+No changes. Your infrastructure matches the configuration.
+```
+
+La infraestructura quedó restaurada y validada, recuperando las
+condiciones iniciales necesarias para desarrollar Avanzado 2.
+
+El secreto `simplechat/gemini-api-key` permanece temporalmente
+en AWS Secrets Manager y será eliminado durante la limpieza final,
+dado que fue creado fuera de Terraform.
 
 ### Avanzado 2
 
