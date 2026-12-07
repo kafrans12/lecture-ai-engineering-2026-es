@@ -2852,11 +2852,1225 @@ dado que fue creado fuera de Terraform.
 
 <!-- Censura los ID de cuenta y correos. Usa el comando de STEP 3 para los planes. -->
 
-- 2-1 criterios antes de Green y cambio Green
-- 2-1 últimas líneas de los planes (alias, canario, cambio y reversión)
-- 2-1 conteos por versión y diferencias en los registros
-- 2-1 decisión y motivo, y duración de la reversión
-- 2-1 divergencia fuera de Terraform y reconciliación
+#### Avanzado 2-1 — Blue/Green y reversión manual
+
+- Fecha de ejecución: 7 de diciembre de 2026.
+- Región: `us-east-1`.
+- Función Lambda: `simplechat-chat`.
+- Estrategia: Blue/Green mediante versiones inmutables,
+  alias Lambda y despliegue canario.
+- Estado de ejecución: completado.
+- Resultado de aceptación del canario: NO-GO.
+
+##### 1. Condiciones iniciales y configuración de versiones
+
+Antes de iniciar Avanzado 2-1 se verificó que la infraestructura
+había sido restaurada correctamente después de Avanzado 1.
+
+Las condiciones iniciales fueron:
+
+- Modelo activo: `us.amazon.nova-lite-v1:0`.
+- Aplicación operativa.
+- Autenticación mediante Cognito funcional.
+- Contexto conversacional conservado.
+- Código original de Bedrock restaurado.
+- Ausencia de Configuration Drift.
+
+```text
+No changes. Your infrastructure matches the configuration.
+```
+
+Para implementar la estrategia Blue/Green se modificaron los
+siguientes archivos:
+
+| Archivo | Modificación |
+|---|---|
+| `lambda.tf` | Habilitación de `publish = true`. |
+| `lambda_alias.tf` | Creación del alias `live` y configuración dinámica del tráfico canario. |
+| `variables.tf` | Incorporación de `stable_version` y `canary_weight`. |
+| `outputs.tf` | Incorporación de `chat_lambda_latest_version`. |
+| `api_gateway.tf` | Integración con el alias `live` y ajuste del permiso de invocación. |
+| `terraform.tfvars` | Configuración del modelo, versión estable y peso del canario durante las diferentes etapas. |
+
+Se incorporó una precondición para impedir que el tráfico
+canario se configure sobre la misma versión utilizada como
+versión estable.
+
+La arquitectura resultante permite que API Gateway invoque
+el alias `live`, en lugar de depender directamente de la
+última versión de la función Lambda.
+
+```text
+Usuario
+   |
+CloudFront / SimpleChat
+   |
+API Gateway
+   |
+Alias Lambda: live
+   |
+   +-- Blue: versión estable
+   |
+   +-- Green: versión candidata
+```
+
+**Validación estática**
+
+```text
+Success! The configuration is valid.
+```
+
+No se identificaron problemas mediante `git diff --check`.
+
+**Incidencia durante la preparación**
+
+Durante el primer intento de generar el plan se presentó
+un error relacionado con la disponibilidad de credenciales
+de AWS después de la interrupción de GitHub Codespaces.
+
+Se restableció el acceso a AWS y se generó nuevamente el plan.
+
+No se determinó de manera concluyente si la causa específica
+fue la expiración de la sesión SSO o la pérdida de la variable
+de entorno `AWS_PROFILE`.
+
+No fue necesario modificar la infraestructura para resolver
+esta incidencia.
+
+**Plan de creación de versiones y alias**
+
+```text
+Plan: 3 to add, 3 to change, 2 to destroy.
+```
+
+Los cambios correspondieron a:
+
+- Creación del alias Lambda `live`.
+- Habilitación de la publicación de versiones de Lambda.
+- Actualización de la integración de API Gateway.
+- Actualización del stage de API Gateway.
+- Reemplazo del deployment de API Gateway.
+- Reemplazo del permiso de invocación de Lambda para
+  incorporar el alias.
+
+Los reemplazos fueron revisados antes de aplicar el plan
+y correspondían a los cambios esperados por el enunciado.
+
+```text
+Apply complete! Resources: 3 added, 3 changed, 2 destroyed.
+
+chat_lambda_latest_version = "1"
+model_id = "us.amazon.nova-lite-v1:0"
+```
+
+**Configuración inicial de Blue**
+
+```json
+{
+    "Name": "live",
+    "FunctionVersion": "1",
+    "RoutingConfig": null
+}
+```
+
+La versión 1 quedó publicada como una versión inmutable,
+con el 100 % del tráfico dirigido a Nova Lite.
+
+**Smoke Test inicial de Blue**
+
+Se utilizaron los siguientes prompts, manteniendo la
+metodología aplicada durante los niveles anteriores:
+
+1. Explica qué es la generación aumentada por recuperación
+   (RAG) en tres puntos.
+2. Con base en tu explicación anterior, dame un ejemplo
+   práctico de su aplicación en el aseguramiento de la
+   calidad de software (QA).
+
+| Criterio | Resultado |
+|---|---|
+| Acceso mediante CloudFront | PASS |
+| Sesión autenticada de Cognito | PASS |
+| Generación de la primera respuesta | PASS |
+| Conservación del contexto conversacional | PASS |
+| Ausencia de errores visibles | PASS |
+
+Se utilizó una sesión de Cognito que permanecía vigente.
+
+Los registros de CloudWatch confirmaron la ejecución
+de la versión 1 con Nova Lite.
+
+| Métrica | Prompt 1 | Prompt 2 |
+|---|---:|---:|
+| Versión Lambda | 1 | 1 |
+| Tokens de entrada | 18 | 406 |
+| Tokens de salida | 358 | 378 |
+| Tokens totales | 376 | 784 |
+| REPORT Duration (ms) | 5992.78 | 2993.75 |
+| Billed Duration (ms) | 6348 | 2994 |
+| Init Duration (ms) | 354.71 | N/A |
+| Memoria utilizada (MB) | 92 | 92 |
+| Tipo de ejecución | Cold | Warm |
+| stopReason | end_turn | end_turn |
+
+Se verificó el funcionamiento del mecanismo de fallback
+al rol compartido de Bedrock durante la primera invocación.
+
+El contexto conversacional fue confirmado mediante el
+payload de la segunda solicitud, que contenía los mensajes
+anteriores del usuario y del asistente.
+
+##### 2. Criterios de aceptación definidos antes de Green
+
+Antes de desplegar Green se establecieron criterios de
+aceptación funcionales y de rendimiento.
+
+El objetivo fue evitar que la decisión de promoción
+dependiera únicamente de la disponibilidad técnica de
+la nueva versión.
+
+| ID | Criterio | Condición de aceptación |
+|---|---|---|
+| CA01 | Errores funcionales | Cero errores funcionales observados. |
+| CA02 | Latencia | Promedio de Green menor o igual al doble del promedio de Blue. |
+| CA03 | Integridad de las respuestas | 100 % de respuestas completas. |
+| CA04 | Pertinencia | 100 % de respuestas pertinentes al prompt utilizado. |
+| CA05 | Tamaño mínimo de muestra | Al menos tres invocaciones por versión. |
+| CA06 | Enrutamiento | Evidencia de invocaciones a ambas versiones. |
+| CA07 | Configuración del modelo | Correspondencia entre versión Lambda y modelo esperado. |
+
+Para evaluar la latencia se definió:
+
+```text
+Promedio REPORT Duration Green
+    <= 2 * Promedio REPORT Duration Blue
+```
+
+Se utilizó `REPORT Duration`, sin adicionar el valor
+independiente de `Init Duration`.
+
+Las invocaciones de Blue y Green se realizaron con el
+mismo prompt y sin historial conversacional.
+
+**Reglas de decisión**
+
+| Decisión | Condición |
+|---|---|
+| GO | Cumplimiento de todos los criterios obligatorios. |
+| NO-GO | Incumplimiento de uno o más criterios obligatorios. |
+| RETEST | Cantidad insuficiente de muestras para evaluar el canario. |
+| HOLD | Incidencia externa que impida realizar una evaluación objetiva. |
+
+Se estableció que, si Green recibía menos de tres
+invocaciones, se repetiría un lote de 30 solicitudes.
+
+Se conservó la distribución de tráfico propuesta por
+el enunciado:
+
+- Blue: 90 %.
+- Green: 10 %.
+
+La distribución observada puede variar debido al carácter
+probabilístico del enrutamiento ponderado de Lambda.
+
+No se exigió obtener exactamente 27 solicitudes para Blue
+y 3 para Green en cada lote.
+
+El mecanismo de fallback al rol compartido de Bedrock
+no se clasificó como un error funcional cuando la
+solicitud finalizó exitosamente. Sin embargo, se
+consideró un factor que puede afectar la latencia.
+
+##### 3. Cambio Green y despliegue del canario
+
+El cambio seleccionado para Green fue la sustitución
+de Nova Lite por Nova Micro.
+
+El objetivo fue evaluar el comportamiento de un modelo
+alternativo sin modificar la interfaz ni el contrato
+funcional de SimpleChat.
+
+| Configuración | Blue | Green |
+|---|---|---|
+| Versión Lambda | 1 | 2 |
+| Modelo | Nova Lite | Nova Micro |
+| maxTokens | 512 | 512 |
+| temperature | 0.7 | 0.7 |
+| topP | 0.9 | 0.9 |
+| Tráfico configurado | 90 % | 10 % |
+
+Se modificó `terraform.tfvars`:
+
+```hcl
+model_id       = "us.amazon.nova-micro-v1:0"
+stable_version = "1"
+canary_weight  = 0.1
+```
+
+La versión estable permaneció fijada en la versión 1.
+
+La modificación del modelo generó una nueva versión
+publicada de Lambda, sin alterar la configuración
+inmutable de Blue.
+
+**Plan del canario**
+
+```text
+Plan: 0 to add, 2 to change, 0 to destroy.
+```
+
+Los cambios correspondieron exclusivamente a:
+
+- Actualización de la función Lambda para publicar
+  una versión con Nova Micro.
+- Actualización del alias `live` para incorporar
+  el tráfico ponderado hacia Green.
+
+El plan fue guardado y revisado antes de aplicarlo.
+
+**Configuración del alias posterior al despliegue**
+
+```json
+{
+    "Name": "live",
+    "FunctionVersion": "1",
+    "RoutingConfig": {
+        "AdditionalVersionWeights": {
+            "2": 0.1
+        }
+    }
+}
+```
+
+También se verificó la configuración de las dos
+versiones publicadas mediante AWS CLI.
+
+```json
+{
+    "Version": "1",
+    "Model": "us.amazon.nova-lite-v1:0"
+}
+```
+
+```json
+{
+    "Version": "2",
+    "Model": "us.amazon.nova-micro-v1:0"
+}
+```
+
+Se confirmó que la versión 1 conservaba Nova Lite
+y que la versión 2 utilizaba Nova Micro.
+
+##### 4. Evaluación del canario
+
+**Metodología**
+
+Se realizaron invocaciones directas al alias `live`
+mediante AWS CLI, utilizando el mismo payload:
+
+```json
+{
+    "body": "{\"message\":\"Hello\",\"conversationHistory\":[]}"
+}
+```
+
+El comando utilizado desde la raíz del repositorio fue:
+
+```bash
+FN=$(terraform -chdir=simplechat/terraform \
+  output -raw chat_lambda_function_name)
+
+for i in $(seq 1 30); do
+  aws lambda invoke --function-name "${FN}:live" \
+    --cli-binary-format raw-in-base64-out \
+    --payload '{"body":"{\"message\":\"Hello\",\"conversationHistory\":[]}"}' \
+    --query ExecutedVersion --output text /dev/null
+done | sort | uniq -c
+```
+
+Se analizaron los registros de CloudWatch para identificar:
+
+- Versión ejecutada.
+- Modelo utilizado.
+- Respuesta generada.
+- Tokens de entrada y salida.
+- Motivo de finalización.
+- REPORT Duration.
+- Init Duration, cuando estaba disponible.
+- Memoria utilizada.
+- Errores observados.
+
+**Primer lote de 30 invocaciones**
+
+Fecha: 7 de diciembre de 2026.
+Intervalo aproximado: 20:34:14 a 20:35:06 UTC.
+
+```text
+     27 1
+      3 2
+```
+
+| Versión | Modelo | Invocaciones | Distribución |
+|---|---|---:|---:|
+| Blue — v1 | Nova Lite | 27 | 90 % |
+| Green — v2 | Nova Micro | 3 | 10 % |
+| Total | | 30 | 100 % |
+
+| Métrica | Blue | Green |
+|---|---:|---:|
+| Invocaciones | 27 | 3 |
+| Cold starts | 1 | 1 |
+| Warm starts | 26 | 2 |
+| Duración acumulada (ms) | 24934.91 | 6235.02 |
+| Duración promedio (ms) | 923.52 | 2078.34 |
+| Mediana (ms) | 607.50 | 664.83 |
+| Duración mínima (ms) | 444.37 | 440.41 |
+| Duración máxima (ms) | 6486.69 | 5129.78 |
+| Promedio warm (ms) | 709.55 | 552.62 |
+| Tokens de entrada | 27 | 3 |
+| Tokens de salida | 1894 | 130 |
+| Tokens totales | 1921 | 133 |
+| Promedio de tokens de salida | 70.15 | 43.33 |
+| Memoria máxima utilizada (MB) | 92 | 92 |
+| Respuestas con end_turn | 27 | 3 |
+
+**Evaluación de latencia**
+
+```text
+Umbral de aceptación = 2 * 923.5152
+                     = 1847.03 ms
+
+Promedio Green       = 2078.34 ms
+
+Relación Green/Blue  = 2.25
+```
+
+Green superó el límite de latencia establecido.
+
+Resultado preliminar: NO-GO.
+
+Aunque se alcanzó el mínimo de tres muestras para Green,
+se decidió ejecutar un segundo lote para obtener evidencia
+complementaria y analizar la estabilidad del resultado.
+
+Esta repetición fue una decisión experimental adicional,
+no una modificación de los criterios de aceptación.
+
+**Segundo lote de 30 invocaciones**
+
+Fecha: 7 de diciembre de 2026.
+Intervalo aproximado: 20:40:46 a 20:41:37 UTC.
+
+```text
+     27 1
+      3 2
+```
+
+| Versión | Modelo | Invocaciones | Distribución |
+|---|---|---:|---:|
+| Blue — v1 | Nova Lite | 27 | 90 % |
+| Green — v2 | Nova Micro | 3 | 10 % |
+| Total | | 30 | 100 % |
+
+| Métrica | Blue | Green |
+|---|---:|---:|
+| Invocaciones | 27 | 3 |
+| Cold starts | 1 | 1 |
+| Warm starts | 26 | 2 |
+| Duración acumulada (ms) | 22775.92 | 6612.48 |
+| Duración promedio (ms) | 843.55 | 2204.16 |
+| Mediana (ms) | 625.75 | 518.87 |
+| Duración mínima (ms) | 454.63 | 378.89 |
+| Duración máxima (ms) | 5296.89 | 5714.72 |
+| Promedio warm (ms) | 672.27 | 448.88 |
+| Tokens de entrada | 27 | 3 |
+| Tokens de salida | 1861 | 147 |
+| Tokens totales | 1888 | 150 |
+| Promedio de tokens de salida | 68.93 | 49.00 |
+| Memoria máxima utilizada (MB) | 92 | 92 |
+| Respuestas con end_turn | 27 | 3 |
+
+**Evaluación de latencia**
+
+```text
+Umbral de aceptación = 2 * 843.5526
+                     = 1687.11 ms
+
+Promedio Green       = 2204.16 ms
+
+Relación Green/Blue  = 2.61
+```
+
+El segundo lote confirmó el incumplimiento del criterio
+de latencia.
+
+Resultado: NO-GO.
+
+**Resultados acumulados del canario**
+
+| Métrica | Blue — Nova Lite | Green — Nova Micro |
+|---|---:|---:|
+| Invocaciones | 54 | 6 |
+| Distribución observada | 90 % | 10 % |
+| Cold starts | 2 | 2 |
+| Warm starts | 52 | 4 |
+| Proporción de cold starts | 3.70 % | 33.33 % |
+| Duración acumulada (ms) | 47710.83 | 12847.50 |
+| Duración promedio (ms) | 883.53 | 2141.25 |
+| Mediana (ms) | 619.64 | 591.85 |
+| Duración mínima (ms) | 444.37 | 378.89 |
+| Duración máxima (ms) | 6486.69 | 5714.72 |
+| Promedio warm (ms) | 690.91 | 500.75 |
+| Tokens de entrada | 54 | 6 |
+| Tokens de salida | 3755 | 277 |
+| Tokens totales | 3809 | 283 |
+| Promedio de tokens de salida | 69.54 | 46.17 |
+| Memoria máxima utilizada (MB) | 92 | 92 |
+| Respuestas completas observadas | 54 | 6 |
+| Respuestas pertinentes observadas | 54 | 6 |
+
+Total de invocaciones evaluadas: 60.
+
+Total de tokens de entrada: 60.
+
+Total de tokens de salida: 4032.
+
+Total de tokens procesados: 4092.
+
+**Diferencias observadas en CloudWatch**
+
+Los registros permitieron identificar las versiones
+mediante los prefijos de los log streams:
+
+```text
+[1] -> Blue
+Using model: us.amazon.nova-lite-v1:0
+
+[2] -> Green
+Using model: us.amazon.nova-micro-v1:0
+```
+
+Las 60 respuestas observadas finalizaron con:
+
+```text
+stopReason: end_turn
+```
+
+No se identificaron errores finales de inferencia
+en los registros analizados.
+
+Nova Micro generó aproximadamente un 33.61 % menos
+de tokens de salida por invocación que Nova Lite.
+
+Al analizar únicamente las ejecuciones warm, Nova Micro
+presentó una duración promedio aproximadamente un
+27.52 % inferior a Nova Lite.
+
+Sin embargo, al considerar todas las invocaciones,
+incluidas las primeras ejecuciones de cada entorno,
+Green presentó una duración promedio superior.
+
+La proporción de cold starts fue considerablemente
+mayor para Green debido al menor tamaño de su muestra.
+
+Esta diferencia puede afectar la comparación de los
+promedios globales.
+
+**Evaluación final de criterios de aceptación**
+
+| ID | Criterio | Resultado | Evidencia |
+|---|---|---|---|
+| CA01 | Cero errores funcionales observados | PASS | 60 respuestas generadas sin errores finales visibles en los registros. |
+| CA02 | Latencia de Green <= 2 veces Blue | FAIL | Green presentó una latencia promedio 2.42 veces superior. |
+| CA03 | Respuestas completas | PASS | 60 respuestas con end_turn y texto completo para el prompt utilizado. |
+| CA04 | Pertinencia | PASS | Respuestas pertinentes al saludo Hello. |
+| CA05 | Mínimo de muestras | PASS | 54 muestras de Blue y 6 de Green. |
+| CA06 | Enrutamiento hacia ambas versiones | PASS | Distribución acumulada 90/10. |
+| CA07 | Modelo correcto por versión | PASS | Modelos confirmados mediante CloudWatch y AWS CLI. |
+
+```text
+Umbral acumulado = 2 * 883.5339
+                 = 1767.07 ms
+
+Promedio Green   = 2141.25 ms
+
+Relación         = 2.42
+```
+
+Green superó el umbral de aceptación aproximadamente
+en un 21.18 %.
+
+Resultado de criterios: 6 de 7 aprobados.
+
+**Decisión final del canario: NO-GO.**
+
+En un entorno productivo, bajo los criterios definidos,
+no se recomendaría promover Green al 100 % del tráfico.
+
+No se modificaron los criterios de aceptación después
+de conocer los resultados.
+
+**Limitaciones de la evaluación**
+
+- El tamaño de la muestra de Green fue reducido.
+- La distribución desigual del tráfico produjo diferentes
+  proporciones de cold starts.
+- Las duraciones corresponden a REPORT Duration de Lambda,
+  no a latencia end-to-end percibida por el usuario.
+- El prompt Hello permite validar disponibilidad,
+  enrutamiento y respuestas simples, pero no constituye
+  una evaluación integral de calidad del modelo.
+- El cuerpo de las respuestas de Lambda se descartó
+  mediante `/dev/null` durante las invocaciones directas.
+  Por tanto, no se verificó individualmente el código
+  de estado HTTP de cada respuesta.
+- La ausencia de errores se evaluó a partir de los
+  registros disponibles, no mediante una prueba
+  exhaustiva de escenarios negativos.
+- Los registros filtrados del canario no permiten
+  atribuir de manera concluyente la duración de cada
+  primera invocación al mecanismo de fallback.
+- No se realizó una evaluación estadística suficiente
+  para generalizar los resultados a otros volúmenes
+  de tráfico o cargas de trabajo.
+
+##### 5. Promoción controlada de Green
+
+Aunque Green no superó el criterio de latencia, se
+autorizó una promoción controlada con fines académicos
+para completar el ejercicio de Blue/Green y verificar
+el mecanismo de reversión solicitado por el enunciado.
+
+Esta decisión no representa una aprobación de Green
+para un despliegue productivo.
+
+Se modificó `terraform.tfvars`:
+
+```hcl
+model_id       = "us.amazon.nova-micro-v1:0"
+stable_version = "2"
+canary_weight  = 0
+```
+
+**Plan de promoción**
+
+```text
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+El único recurso afectado fue `aws_lambda_alias.live`.
+
+Los cambios consistieron en:
+
+- Actualización de `function_version` de 1 a 2.
+- Eliminación de `routing_config`.
+- Asignación del 100 % del tráfico a Green.
+
+```text
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+```
+
+**Validación del alias**
+
+```json
+{
+    "Name": "live",
+    "FunctionVersion": "2",
+    "RoutingConfig": null
+}
+```
+
+**Validación del enrutamiento real**
+
+Se realizaron diez invocaciones directas utilizando
+el mismo prompt Hello.
+
+```text
+     10 2
+```
+
+El 100 % de las solicitudes observadas fue procesado
+por la versión 2.
+
+La cantidad de diez invocaciones fue seleccionada
+como verificación funcional adicional de la promoción,
+dado que el enunciado no establece una cantidad
+específica para esta etapa.
+
+**Resultados de CloudWatch**
+
+| Métrica | Green — Nova Micro |
+|---|---:|
+| Invocaciones | 10 |
+| Cold starts | 1 |
+| Warm starts | 9 |
+| Duración acumulada (ms) | 9628.41 |
+| Duración promedio (ms) | 962.84 |
+| Mediana (ms) | 565.68 |
+| Duración mínima (ms) | 327.53 |
+| Duración máxima (ms) | 4997.19 |
+| Promedio warm (ms) | 514.58 |
+| Tokens de entrada | 10 |
+| Tokens de salida | 373 |
+| Tokens totales | 383 |
+| Promedio de tokens de salida | 37.30 |
+| Memoria máxima utilizada (MB) | 92 |
+| Respuestas con end_turn | 10 |
+
+Los registros completos permitieron confirmar que
+la primera invocación presentó el ThrottlingException
+conocido y activó correctamente el mecanismo de
+fallback al rol compartido de Bedrock.
+
+Las siguientes invocaciones reutilizaron el entorno
+de ejecución sin repetir este proceso.
+
+**Smoke Test de Green**
+
+Se ejecutaron nuevamente los dos prompts en español
+utilizados durante el baseline de Blue.
+
+Los cinco criterios funcionales del Smoke Test
+fueron aprobados.
+
+| Métrica | Prompt 1 — RAG | Prompt 2 — QA |
+|---|---:|---:|
+| Versión Lambda | 2 | 2 |
+| Modelo | Nova Micro | Nova Micro |
+| Tokens de entrada | 18 | 350 |
+| Tokens de salida | 302 | 498 |
+| Tokens totales | 320 | 848 |
+| REPORT Duration (ms) | 1883.18 | 2856.89 |
+| Billed Duration (ms) | 1884 | 2857 |
+| Memoria utilizada (MB) | 92 | 92 |
+| Tipo de ejecución | Warm | Warm |
+| stopReason | end_turn | end_turn |
+
+Consumo acumulado del Smoke Test: 1168 tokens.
+
+Se confirmó mediante el payload de la segunda solicitud
+que el historial conversacional continuaba enviándose
+correctamente al modelo.
+
+**Observaciones cualitativas**
+
+Nova Micro proporcionó una explicación de RAG en tres
+puntos y un ejemplo práctico relacionado con pruebas
+de regresión en un sistema de gestión de contenidos.
+
+Las respuestas fueron completas, pertinentes y
+generadas en español.
+
+Sin embargo, la segunda respuesta atribuyó a RAG
+la ejecución automatizada de pruebas, una capacidad
+que requeriría herramientas o componentes adicionales.
+
+También presentó afirmaciones demasiado categóricas
+sobre la cobertura y actualización de los casos
+de prueba.
+
+Estas observaciones no constituyeron fallos funcionales
+de la aplicación, pero representan limitaciones
+en la precisión conceptual de la respuesta.
+
+**Resultado de la promoción controlada: PASS.**
+
+La promoción fue técnicamente exitosa.
+
+Se conserva la decisión NO-GO obtenida durante
+la evaluación previa del canario.
+
+##### 6. Rollback a Blue
+
+El objetivo fue comprobar que era posible regresar
+a la versión estable sin modificar el código de Lambda,
+las variables de entorno de la última versión publicada
+ni la configuración de API Gateway.
+
+Se modificó únicamente `stable_version`:
+
+```hcl
+model_id       = "us.amazon.nova-micro-v1:0"
+stable_version = "1"
+canary_weight  = 0
+```
+
+Se conservó intencionalmente Nova Micro como modelo
+configurado en Terraform para demostrar que la versión
+1 mantenía su configuración inmutable.
+
+**Plan de reversión**
+
+```text
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+```diff
+~ resource "aws_lambda_alias" "live" {
+-   function_version = "2"
++   function_version = "1"
+}
+```
+
+Se aplicó exclusivamente el plan previamente revisado.
+
+```bash
+time terraform -chdir=simplechat/terraform \
+  apply day7.tfplan
+```
+
+**Resultado del rollback**
+
+```text
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+
+real    0m6.724s
+user    0m3.969s
+sys     0m0.828s
+```
+
+| Indicador | Resultado |
+|---|---:|
+| Tiempo real de ejecución | 6.724 s |
+| Tiempo de CPU en espacio de usuario | 3.969 s |
+| Tiempo de CPU en espacio de sistema | 0.828 s |
+| Recursos creados | 0 |
+| Recursos modificados | 1 |
+| Recursos eliminados | 0 |
+
+El tiempo de 6.724 segundos corresponde a la duración
+del comando Terraform Apply, incluyendo su comunicación
+con AWS y la actualización del alias.
+
+No representa exclusivamente el tiempo interno de
+conmutación de Lambda ni un tiempo de indisponibilidad
+del servicio.
+
+**Validación del alias**
+
+```json
+{
+    "Name": "live",
+    "FunctionVersion": "1",
+    "RoutingConfig": null
+}
+```
+
+**Validación del enrutamiento**
+
+Se realizaron diez invocaciones directas al alias
+utilizando el mismo prompt Hello.
+
+```text
+     10 1
+```
+
+El 100 % de las solicitudes observadas fue procesado
+por la versión 1.
+
+**Resultados de CloudWatch**
+
+| Métrica | Blue — Nova Lite |
+|---|---:|
+| Invocaciones | 10 |
+| Cold starts | 1 |
+| Warm starts | 9 |
+| Duración acumulada (ms) | 11327.42 |
+| Duración promedio (ms) | 1132.74 |
+| Mediana (ms) | 613.23 |
+| Duración mínima (ms) | 400.16 |
+| Duración máxima (ms) | 5822.95 |
+| Promedio warm (ms) | 611.61 |
+| Tokens de entrada | 10 |
+| Tokens de salida | 550 |
+| Tokens totales | 560 |
+| Promedio de tokens de salida | 55.00 |
+| Memoria máxima utilizada (MB) | 92 |
+| Respuestas con end_turn | 10 |
+
+Los registros confirmaron que todas las invocaciones
+utilizaron Nova Lite.
+
+```text
+Version: 1
+Using model: us.amazon.nova-lite-v1:0
+```
+
+La primera invocación presentó el ThrottlingException
+conocido, seguido de la activación exitosa del rol
+compartido de Bedrock.
+
+**Smoke Test posterior al rollback**
+
+Se ejecutaron nuevamente los dos prompts en español.
+
+| Criterio | Resultado |
+|---|---|
+| Acceso mediante CloudFront | PASS |
+| Sesión autenticada de Cognito | PASS |
+| Generación de la primera respuesta | PASS |
+| Conservación del contexto conversacional | PASS |
+| Ausencia de errores visibles | PASS |
+
+| Métrica | Prompt 1 — RAG | Prompt 2 — QA |
+|---|---:|---:|
+| Versión Lambda | 1 | 1 |
+| Modelo | Nova Lite | Nova Lite |
+| Tokens de entrada | 18 | 423 |
+| Tokens de salida | 375 | 386 |
+| Tokens totales | 393 | 809 |
+| REPORT Duration (ms) | 2471.99 | 2643.04 |
+| Billed Duration (ms) | 2472 | 2644 |
+| Memoria utilizada (MB) | 92 | 92 |
+| Tipo de ejecución | Warm | Warm |
+| stopReason | end_turn | end_turn |
+
+Consumo acumulado del Smoke Test: 1202 tokens.
+
+Los registros confirmaron la conservación del historial
+conversacional mediante el payload de la segunda
+solicitud.
+
+**Observaciones cualitativas**
+
+Nova Lite proporcionó una explicación de RAG en tres
+puntos y un ejemplo relacionado con el análisis
+automatizado de reportes de defectos.
+
+El ejemplo distinguió la recuperación de documentación
+técnica de la generación de recomendaciones.
+
+Sin embargo, la recomendación de aumentar el límite
+de tamaño de archivo no necesariamente resuelve el
+defecto descrito. También sería necesario investigar
+por qué la aplicación se bloquea al superar el límite.
+
+Esta observación corresponde a una respuesta individual
+y no permite establecer una superioridad general de
+Nova Lite sobre Nova Micro.
+
+**Comparación complementaria de promoción y rollback**
+
+Se compararon exclusivamente las diez invocaciones
+directas realizadas en cada etapa con el prompt Hello.
+
+| Métrica | Blue — Nova Lite | Green — Nova Micro |
+|---|---:|---:|
+| Invocaciones | 10 | 10 |
+| Cold starts | 1 | 1 |
+| Warm starts | 9 | 9 |
+| Duración promedio (ms) | 1132.74 | 962.84 |
+| Mediana (ms) | 613.23 | 565.68 |
+| Promedio warm (ms) | 611.61 | 514.58 |
+| Tokens de entrada | 10 | 10 |
+| Tokens de salida | 550 | 373 |
+| Tokens totales | 560 | 383 |
+| Memoria máxima utilizada (MB) | 92 | 92 |
+| Respuestas completas observadas | 10 | 10 |
+
+En estas muestras, Nova Micro presentó aproximadamente:
+
+- 15.00 % menos de duración promedio global.
+- 15.86 % menos de duración promedio warm.
+- 32.18 % menos de tokens de salida.
+
+La comparación resulta más equilibrada que la del
+canario debido a que ambas versiones tuvieron la misma
+cantidad de invocaciones y cold starts.
+
+Sin embargo, las pruebas se realizaron en momentos
+diferentes y con un tamaño de muestra reducido.
+
+Estos resultados constituyen evidencia complementaria
+y no modifican retroactivamente la decisión NO-GO
+obtenida durante el canario.
+
+**Resultado del rollback: PASS.**
+
+Se demostró que:
+
+- El alias permite cambiar la versión activa sin
+  redesplegar el código de Lambda.
+- Las versiones publicadas conservan su configuración.
+- La versión estable puede ser diferente de la última
+  versión publicada.
+- El rollback conserva el funcionamiento de la aplicación
+  y el contexto conversacional.
+- No fue necesario crear o eliminar recursos.
+
+##### 7. Configuration Drift y reconciliación
+
+**Estado inicial**
+
+Después del rollback, el alias `live` apuntaba a la
+versión 1, mientras que la última versión publicada
+continuaba siendo la versión 2.
+
+Se simuló una modificación externa a Terraform
+mediante AWS CLI.
+
+```bash
+FN=$(terraform -chdir=simplechat/terraform \
+  output -raw chat_lambda_function_name)
+
+aws lambda update-alias \
+  --function-name "${FN}" \
+  --name live \
+  --function-version 2 \
+  --region us-east-1 \
+  --query '{Name:Name,FunctionVersion:FunctionVersion,RoutingConfig:RoutingConfig}' \
+  --output json
+```
+
+**Resultado de la modificación externa**
+
+```json
+{
+    "Name": "live",
+    "FunctionVersion": "2",
+    "RoutingConfig": null
+}
+```
+
+Se produjo intencionalmente una divergencia entre
+la configuración declarada y el estado real de AWS.
+
+| Atributo | Terraform | AWS |
+|---|---|---|
+| Versión estable | 1 | 2 |
+| Tráfico hacia Blue | 100 % | 0 % |
+| Tráfico hacia Green | 0 % | 100 % |
+| RoutingConfig | Sin ponderación | Sin ponderación |
+
+No se modificaron los archivos de Terraform para
+provocar esta divergencia.
+
+**Detección del Configuration Drift**
+
+```bash
+terraform -chdir=simplechat/terraform \
+  plan -out=day7.tfplan
+```
+
+Terraform detectó la diferencia y propuso restaurar
+la versión estable definida en la configuración.
+
+```diff
+~ resource "aws_lambda_alias" "live" {
+-   function_version = "2"
++   function_version = "1"
+}
+```
+
+```text
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+| Criterio | Resultado |
+|---|---|
+| Detección de la modificación externa | PASS |
+| Identificación del recurso afectado | PASS |
+| Propuesta de restauración del estado deseado | PASS |
+| Ausencia de cambios en recursos no relacionados | PASS |
+| Ausencia de creaciones o eliminaciones | PASS |
+
+**Decisión de reconciliación**
+
+Se consideraron dos alternativas:
+
+1. Alinear Terraform con AWS, modificando la versión
+   estable declarada a la versión 2.
+2. Alinear AWS con Terraform, restaurando la versión 1
+   mediante el plan generado.
+
+Se seleccionó la segunda alternativa.
+
+Justificación:
+
+- La versión 1 corresponde a Blue, nuestra versión
+  estable.
+- Green no superó los criterios de aceptación
+  establecidos durante el canario.
+- La modificación externa fue intencional y temporal.
+- Se buscó conservar Infrastructure as Code como
+  fuente de verdad de la configuración.
+
+**Aplicación de la reconciliación**
+
+```bash
+terraform -chdir=simplechat/terraform \
+  apply day7.tfplan
+```
+
+```text
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+
+chat_lambda_latest_version = "2"
+model_id = "us.amazon.nova-micro-v1:0"
+```
+
+**Validación independiente del alias**
+
+```json
+{
+    "Name": "live",
+    "FunctionVersion": "1",
+    "RoutingConfig": null
+}
+```
+
+**Validación final de Terraform**
+
+```text
+No changes. Your infrastructure matches the configuration.
+```
+
+Resultado: Configuration Drift corregido.
+
+La reconciliación no requirió publicar una nueva versión
+ni modificar los archivos de configuración.
+
+No se repitió el Smoke Test completo después de esta
+reconciliación. La validación se limitó a comprobar
+el alias y la ausencia de cambios pendientes en
+Terraform, dado que el funcionamiento de Blue había
+sido verificado previamente durante el rollback.
+
+##### 8. Resumen de planes y operaciones
+
+| Etapa | Add | Change | Destroy |
+|---|---:|---:|---:|
+| Creación de versiones y alias | 3 | 3 | 2 |
+| Despliegue del canario | 0 | 2 | 0 |
+| Promoción de Green | 0 | 1 | 0 |
+| Rollback a Blue | 0 | 1 | 0 |
+| Reconciliación del Configuration Drift | 0 | 1 | 0 |
+| Validación final | 0 | 0 | 0 |
+
+Los planes de cada etapa fueron guardados en
+`day7.tfplan` y revisados antes de su aplicación.
+
+No se utilizó `-auto-approve`.
+
+##### 9. Resultado final y estado de la infraestructura
+
+| Actividad | Resultado |
+|---|---|
+| Configuración de versiones y alias | PASS |
+| Definición de criterios de aceptación | PASS |
+| Despliegue del canario 90/10 | PASS |
+| Evaluación del canario | NO-GO |
+| Promoción controlada con fines académicos | PASS |
+| Rollback a Blue | PASS |
+| Configuration Drift y reconciliación | PASS |
+
+Configuración final de Terraform:
+
+```hcl
+model_id       = "us.amazon.nova-micro-v1:0"
+stable_version = "1"
+canary_weight  = 0
+```
+
+Estado final:
+
+| Indicador | Resultado |
+|---|---|
+| Versión estable activa | 1 |
+| Modelo activo mediante alias | Nova Lite |
+| Última versión publicada | 2 |
+| Modelo de la última versión | Nova Micro |
+| Tráfico hacia Blue | 100 % |
+| Tráfico hacia Green | 0 % |
+| Tiempo de rollback mediante Terraform | 6.724 s |
+| Configuration Drift | Corregido |
+| Terraform plan | No changes |
+
+El resultado NO-GO del canario no representa un
+incumplimiento de la actividad académica, sino el
+resultado de aplicar los criterios de aceptación
+definidos antes del despliegue.
+
+La promoción posterior se realizó como una excepción
+controlada para validar las capacidades de cambio
+y reversión de la arquitectura.
+
+Se conservaron las versiones publicadas, el alias
+y los recursos de AWS para continuar con Avanzado 2-2.
+
+##### 10. Uso de IA y validación humana
+
+Durante Avanzado 2-1 se utilizó ChatGPT como herramienta
+de acompañamiento técnico para:
+
+- Interpretar los requisitos del enunciado.
+- Organizar la ejecución paso a paso.
+- Revisar los cambios de Terraform.
+- Definir criterios de aceptación.
+- Analizar los planes antes de aplicarlos.
+- Interpretar los registros de CloudWatch.
+- Calcular y comparar métricas.
+- Evaluar los resultados funcionales.
+- Documentar las decisiones y limitaciones.
+
+La modificación de archivos, ejecución de comandos,
+autenticación en AWS, aplicación de planes y
+validaciones funcionales fueron realizadas manualmente
+por la estudiante.
+
+ChatGPT no ejecutó directamente comandos sobre
+la infraestructura de AWS.
+
+Las decisiones de despliegue, repetición del canario,
+promoción controlada, rollback y reconciliación
+fueron revisadas y autorizadas por la estudiante.
+
+Se mantuvo la separación entre las recomendaciones
+generadas mediante IA y las evidencias obtenidas
+directamente de Terraform, AWS CLI, CloudWatch y
+SimpleChat.
+
+##### 11. Aprendizajes y conclusiones
+
+La actividad permitió comprobar experimentalmente
+que la disponibilidad técnica de una nueva versión
+no garantiza que cumpla los criterios de calidad
+necesarios para su promoción.
+
+El canario permitió identificar un incumplimiento
+de latencia antes de asignar el 100 % del tráfico
+a Green.
+
+También se observó que una distribución desigual
+del tráfico puede producir diferentes proporciones
+de cold starts y afectar la interpretación de
+las métricas de rendimiento.
+
+La comparación complementaria de promoción y rollback
+mostró la importancia de analizar tanto los promedios
+globales como las ejecuciones warm, sin modificar
+retroactivamente los criterios de aceptación.
+
+La estrategia Blue/Green mediante versiones inmutables
+y alias permitió cambiar y revertir la versión activa
+sin redesplegar la aplicación.
+
+Finalmente, Terraform permitió detectar y reconciliar
+una modificación realizada fuera de Infrastructure
+as Code, recuperando el estado deseado.
+
+Desde la perspectiva de Quality Assurance, esta
+práctica demuestra la importancia de establecer
+criterios de aceptación antes del despliegue,
+conservar evidencias, distinguir resultados técnicos
+de decisiones de calidad y mantener la supervisión
+humana durante las operaciones de infraestructura.
+
+#### Avanzado 2-2 — Despliegue mediante agente con aprobación humana
+
+- Estado: pendiente de ejecución.
+
 - 2-2 agente y prompt
 - 2-2 informe y decisión para despliegue, canario y cambio
 - 2-2 errores o reglas incumplidas y diferencias con 2-1
