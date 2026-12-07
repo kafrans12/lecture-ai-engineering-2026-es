@@ -71,3 +71,20 @@ variable "log_retention_days" {
   type        = number
   default     = 7
 }
+
+variable "stable_version" {
+  description = "Versión principal (Blue) del alias live. null usa la versión más reciente."
+  type        = string
+  default     = null
+}
+
+variable "canary_weight" {
+  description = "Fracción que se envía a la última versión (Green), mayor o igual que 0 y menor que 1."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.canary_weight >= 0 && var.canary_weight < 1
+    error_message = "canary_weight debe ser mayor o igual que 0 y menor que 1."
+  }
+}
