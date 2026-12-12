@@ -645,9 +645,144 @@ evaluada.
 
 ## Tarea
 
-<!-- Completa un nivel. -->
+### Nivel Básico — Evaluación de un modelo alternativo
 
-- Nivel (Básico / Implementación / Avanzado):
-- Qué hiciste:
-- Resultados:
-- Observaciones o preguntas:
+#### 1. Objetivo y estrategia de evaluación
+
+Evaluar la viabilidad de `gemini-3.1-flash-lite` como alternativa al modelo principal `gemini-3.5-flash-lite`, considerando calidad funcional, estabilidad, rendimiento, consumo de tokens, costes y resiliencia.
+
+Se establecieron como criterios obligatorios:
+
+- Aprobación de todas las pruebas unitarias y casos de regresión.
+- Pass rate, citation rate y expected lecture rate del 100%.
+- Search error rate del 0%.
+- Quality Gate PASS y código de salida 0.
+- Configuración controlada y resultados registrados en MLflow.
+
+La latencia, el consumo y los costes se utilizaron como indicadores comparativos, sin establecer umbrales de rendimiento arbitrarios.
+
+#### 2. Ejecución de los experimentos
+
+Se ejecutó el modelo alternativo mediante una variable de entorno, sin modificar el código del agente:
+
+```bash
+AIE_MODEL=gemini-3.1-flash-lite uv run --with mlflow==3.18.0 python -m app.gate --repeat 3 --name backup-model
+```
+
+Debido a que el baseline de la práctica contenía una sola ronda, se realizó un experimento adicional con el modelo principal para garantizar el mismo número de preguntas y repeticiones:
+
+```bash
+uv run --with mlflow==3.18.0 python -m app.gate --repeat 3 --name primary-model-repeat3
+```
+
+Se conservaron las instrucciones, herramientas, índice RAG, modelo de embeddings, top-k, conjunto de evaluación y reglas del evaluador. Ambos experimentos se ejecutaron sobre el commit `45d4b14`, con el árbol de trabajo limpio.
+
+El baseline original se mantuvo como referencia histórica, sin modificarlo.
+
+#### 3. Resultados comparativos
+
+| Indicador | Baseline 3.5 | Backup 3.1 | Primary 3.5 |
+|---|---:|---:|---:|
+| Rondas | 1 | 3 | 3 |
+| Pruebas unitarias aprobadas | 30/30 | 30/30 | 30/30 |
+| Casos completados | 3/3 | 9/9 | 9/9 |
+| Casos aprobados | 3/3 | 7/9 | 8/9 |
+| Pass rate | 100% | 77,78% | 88,89% |
+| Citation rate | 100% | 77,78% | 88,89% |
+| Expected lecture rate | 100% | 77,78% | 88,89% |
+| Search error rate | 0% | 0% | 0% |
+| Desviación estándar del pass rate | N/A | 19,25 pp | 19,25 pp |
+| Requests por pregunta | 2,33 | 2,00 | 2,33 |
+| Búsquedas por pregunta | 1,33 | 1,00 | 1,33 |
+| Latencia media (s) | 2,67 | 3,29 | 2,31 |
+| Latencia mediana (s) | 2,87 | 2,74 | 2,04 |
+| Latencia máxima (s) | 3,14 | 6,34 | 3,44 |
+| Input tokens | 11.056 | 22.661 | 33.267 |
+| Output tokens | 797 | 2.893 | 2.529 |
+| Total tokens | 11.853 | 25.554 | 35.796 |
+| Tokens por pregunta | 3.951,00 | 2.839,33 | 3.977,33 |
+| Coste estimado total (USD) | 0,00530930 | 0,01000475 | 0,01630260 |
+| Coste por pregunta (USD) | 0,00176977 | 0,00111164 | 0,00181140 |
+| Coste por caso aprobado (USD) | 0,00176977 | 0,00142925 | 0,00203783 |
+| Quality Gate | PASS | FAIL | FAIL |
+| Exit code | 0 | 1 | 1 |
+
+La comparación principal corresponde a Backup y Primary, ambos con nueve casos evaluados.
+
+| Caso de regresión | Backup R1/R2/R3 | Primary R1/R2/R3 |
+|---|---|---|
+| lec01-5steps | PASS / FAIL / PASS | PASS / PASS / PASS |
+| lec02-lora | PASS / PASS / FAIL | PASS / PASS / FAIL |
+| lec03-loop | PASS / PASS / PASS | PASS / PASS / PASS |
+
+#### 4. Observabilidad y análisis de errores
+
+Los experimentos quedaron registrados en MLflow, dentro de `lec08-gate`, mediante los runs `backup-model` y `primary-model-repeat3`.
+
+| Indicador | Baseline | Backup | Primary |
+|---|---:|---:|---:|
+| Trazas totales | 4 | 11 | 11 |
+| Trazas OK | 3 | 9 | 9 |
+| Trazas Error | 1 | 2 | 2 |
+| Éxito técnico por intento | 75% | 81,82% | 81,82% |
+| HTTP 429 | 0 | 2 | 1 |
+| HTTP 503 | 1 | 0 | 1 |
+| Casos definitivamente interrumpidos | 0 | 0 | 0 |
+| Tokens adicionales visibles en intentos fallidos | 346 | 345 | 2.157 |
+
+Los errores HTTP 429 correspondieron al límite observado de 15 solicitudes por minuto del Free Tier. Los HTTP 503 correspondieron a indisponibilidad temporal por alta demanda del modelo. Todos los casos afectados finalizaron mediante reintentos.
+
+Los rechazos funcionales se relacionaron con formatos de referencia no reconocidos por el evaluador:
+
+| Modelo | Ronda | Caso | Formato observado |
+|---|---:|---|---|
+| Backup | 2 | lec01-5steps | `Lecture 1 · PDF traducido, págs. 34, 52-54` |
+| Backup | 3 | lec02-lora | `Lecture 2, página 52` |
+| Primary | 3 | lec02-lora | Identificadores como `lec02-main-p052` |
+
+La expresión regular actual no reconoce estos formatos. Por ello, las reglas `citation` y `expected_lecture` fallaron simultáneamente, aunque las ejecuciones técnicas y las búsquedas RAG finalizaron correctamente.
+
+#### 5. Principales hallazgos
+
+1. **Variabilidad funcional:** el modelo principal pasó del 100% inicial al 88,89% al incrementar las repeticiones. Una sola ronda no permite garantizar estabilidad.
+
+2. **Limitaciones del evaluador:** los rechazos observados están relacionados con formatos de citas. La revisión manual identificó referencias y contenido conceptualmente pertinente, lo que evidencia posibles falsos negativos desde la perspectiva semántica. Los resultados oficiales permanecen sin modificaciones.
+
+3. **Dependencia entre reglas:** `citation` y `expected_lecture` dependen del mismo mecanismo de extracción. Además, el gate actual no verifica que todas las páginas citadas pertenezcan al conjunto recuperado.
+
+4. **Rendimiento:** el modelo principal presentó una latencia media aproximadamente 29,69% menor que el alternativo, a pesar de realizar más solicitudes y búsquedas.
+
+5. **Eficiencia económica:** el modelo alternativo redujo los tokens totales en 28,61%, el coste por pregunta en 38,61% y el coste por caso aprobado en 29,86%.
+
+6. **Comportamiento RAG:** el ahorro de tokens se concentró en `lec03-loop`, donde el modelo alternativo realizó una búsqueda frente a dos del principal. Ambos aprobaron las tres repeticiones de este caso. No se puede generalizar el ahorro a otras preguntas.
+
+7. **Resiliencia:** ambos modelos alcanzaron un 81,82% de éxito técnico por intento y completaron los nueve casos. La espera fija de 30 segundos no siempre respetó el tiempo recomendado por el proveedor, lo que evidencia una oportunidad de mejora mediante RetryInfo, backoff y rate limiting.
+
+8. **Limitaciones de observabilidad:** las métricas agregadas del gate excluyen los tiempos de espera y el consumo de intentos fallidos. Las trazas complementan esta información y permiten diferenciar ejecución técnica exitosa de aprobación funcional.
+
+9. **Dependencia del proveedor:** ambos modelos utilizan Google Gemini API. El cambio de modelo no garantiza independencia frente a incidentes generales del proveedor ni constituye un mecanismo automático de failover.
+
+#### 6. Decisión de viabilidad
+
+| Decisión | Resultado |
+|---|---|
+| Sustituir directamente el modelo principal por el alternativo | NO-GO |
+| Aprobar una nueva liberación con los resultados actuales | NO-GO |
+| Mantener el modelo alternativo como candidato de contingencia | HOLD |
+| Fortalecer el evaluador y realizar una nueva evaluación | GO |
+
+El modelo alternativo ofrece ventajas económicas y un menor consumo de recursos, pero no satisface los criterios obligatorios de calidad. El modelo principal presenta mejores resultados funcionales y de latencia, aunque tampoco supera el gate en tres rondas.
+
+Se recomienda conservar el modelo alternativo como candidato y reconsiderar su viabilidad después de fortalecer la validación de citas y ejecutar nuevamente las pruebas bajo condiciones equivalentes.
+
+#### 7. Limitaciones y oportunidades de mejora
+
+- La muestra comprende únicamente tres preguntas diferentes y tres repeticiones por modelo; no permite establecer superioridad estadística general.
+- La evaluación basada en reglas no garantiza corrección semántica ni relevancia de todas las evidencias.
+- Las condiciones de disponibilidad del proveedor no fueron completamente controladas.
+- Los costes son estimaciones de inferencia, no valores de facturación auditados.
+- Se propone validar páginas citadas contra páginas recuperadas, incluyendo listas, rangos y formatos admitidos en español.
+- Se debe definir explícitamente si los identificadores internos `page_id` forman parte del contrato de salida.
+- Se recomienda ampliar la cobertura del evaluador mediante pruebas positivas, negativas y de regresión.
+
+El nivel Básico se considera completado desde la perspectiva experimental: se ejecutaron los escenarios, se analizaron los resultados y se justificó la decisión de viabilidad, aunque los modelos no cumplieron todos los criterios del Quality Gate.
