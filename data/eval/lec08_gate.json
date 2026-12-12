@@ -5,6 +5,7 @@
     "citation": "La respuesta cita una clase y página.",
     "searched": "El agente llama a search_materials.",
     "no_search_error": "search_materials no devuelve errores.",
-    "expected_lecture": "Una cita corresponde a la clase esperada."
+    "expected_lecture": "Una cita corresponde a la clase esperada.",
+    "cited_pages_retrieved": "Todas las páginas citadas en la respuesta fueron recuperadas por la búsqueda."
   }
 }

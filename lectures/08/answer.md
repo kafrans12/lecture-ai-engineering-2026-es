@@ -786,3 +786,234 @@ Se recomienda conservar el modelo alternativo como candidato y reconsiderar su v
 - Se recomienda ampliar la cobertura del evaluador mediante pruebas positivas, negativas y de regresión.
 
 El nivel Básico se considera completado desde la perspectiva experimental: se ejecutaron los escenarios, se analizaron los resultados y se justificó la decisión de viabilidad, aunque los modelos no cumplieron todos los criterios del Quality Gate.
+
+### Nivel Implementación — Validación de páginas citadas y recuperadas
+
+#### 1. Objetivo
+
+Ampliar el Quality Gate de Lecture 08 mediante una regla determinista que compruebe que todas las páginas citadas por el agente pertenecen al conjunto de páginas recuperadas por `search_materials`.
+
+La implementación busca fortalecer la trazabilidad de las respuestas generadas mediante RAG, evitando aprobar respuestas que contienen referencias no recuperadas durante su ejecución.
+
+#### 2. Análisis del evaluador original
+
+El evaluador original contaba con cuatro reglas:
+
+- `citation`: verifica la existencia de una cita.
+- `searched`: verifica la ejecución de `search_materials`.
+- `no_search_error`: comprueba la ausencia de errores de búsqueda.
+- `expected_lecture`: verifica que se cite la clase esperada.
+
+Durante la inspección se identificaron las siguientes limitaciones:
+
+| ID | Hallazgo |
+|---|---|
+| DEF-IMP-01 | El parámetro `retrieved` estaba disponible, pero no se utilizaba para validar las citas. |
+| DEF-IMP-02 | La expresión regular no reconocía determinados formatos de citación en español. |
+| DEF-IMP-03 | Las listas y rangos de páginas no se verificaban completamente. |
+
+Estas limitaciones permitían aprobar citas no recuperadas y rechazar determinados formatos de referencias válidas.
+
+#### 3. Solución implementada
+
+Se modificaron tres archivos:
+
+| Archivo | Modificación |
+|---|---|
+| `app/gate.py` | Extracción de páginas, nueva regla, etiqueta y métrica agregada. |
+| `tests/test_gate.py` | Incorporación de 28 pruebas automatizadas. |
+| `data/eval/lec08_gate.json` | Documentación de la quinta regla de evaluación. |
+
+Se implementó `extract_cited_pages()` para obtener pares únicos de clase y página, incluyendo referencias individuales, listas, rangos y marcadores en español e inglés.
+
+La extracción conserva la referencia principal cuando existe una página traducida relacionada, respetando el criterio utilizado para construir `retrieved`.
+
+La nueva regla se incorporó a `check_answer()`:
+
+```python
+"cited_pages_retrieved": (
+    bool(cited_pages)
+    and cited_pages.issubset(retrieved)
+),
+```
+
+La comprobación de un conjunto no vacío evita aprobar respuestas sin citas mediante la propiedad de subconjunto vacío.
+
+También se incorporaron:
+
+- La etiqueta `Páginas recuperadas` en `CHECK_NAMES`.
+- La métrica `cited_pages_retrieved_rate` en `summarize()`.
+- La visualización de la métrica en `print_summary()`.
+- La descripción de la regla en la configuración JSON.
+- El rechazo de rangos invertidos o excesivamente grandes.
+
+No se modificaron el modelo, las instrucciones del agente, la estrategia RAG, el índice, el conjunto de evaluación ni la línea base.
+
+#### 4. Estrategia de pruebas — Test-Driven Development
+
+Se aplicó una estrategia RED/GREEN para demostrar inicialmente las limitaciones del evaluador y posteriormente verificar la implementación.
+
+| Etapa | Resultado observado |
+|---|---|
+| Pruebas originales del evaluador | 9/9 aprobadas |
+| Diagnóstico inicial | 1/6 comportamientos esperados |
+| RED | 28 fallidas y 9 aprobadas |
+| Diagnóstico de extracción | 12/12 aprobados |
+| Diagnóstico de reglas | 4/4 aprobados |
+| Diagnóstico de visualización de métricas | 2/2 aprobados |
+| GREEN — Evaluador | 37/37 aprobadas |
+| GREEN — Suite completa | 58/58 aprobadas |
+
+Los 28 casos incorporados cubren referencias individuales, listas, rangos, formatos en español e inglés, citas duplicadas, múltiples clases, ausencia de citas, páginas no recuperadas, referencias principales y consistencia de reglas y métricas.
+
+Comandos de regresión:
+
+```bash
+uv run pytest tests/test_gate.py -q --tb=short
+uv run pytest -q
+```
+
+La suite completa pasó de 30 a 58 pruebas automatizadas, sin eliminar las pruebas existentes.
+
+#### 5. Validación funcional con el modelo principal
+
+Se ejecutó el Quality Gate con la nueva regla:
+
+```bash
+uv run --with mlflow==3.18.0 python -m app.gate --name new-rule
+```
+
+Resultados:
+
+- Stage 0: 58/58 pruebas aprobadas.
+- Stage 1: 3/3 casos de regresión aprobados.
+- Reglas aprobadas: 15/15.
+- `cited_pages_retrieved_rate`: 100%.
+- Quality Gate: PASS.
+- Código de salida: 0.
+
+MLflow registró tres trazas exitosas y ninguna traza con error.
+
+La revisión del artefacto `gate_result.json` confirmó que las páginas citadas en los tres casos pertenecían a los conjuntos recuperados.
+
+| Caso | Páginas citadas | Resultado |
+|---|---|---|
+| Five Steps | 34 | PASS |
+| LoRA | 51–52 | PASS |
+| Agent Loop | 10, 12, 14, 18, 20 | PASS |
+
+Esta ejecución permitió validar referencias individuales, rangos y listas de páginas generadas por el modelo en condiciones reales.
+
+#### 6. Validación complementaria de estabilidad
+
+Como actividad adicional de QA, se ejecutaron tres rondas de evaluación:
+
+```bash
+uv run --with mlflow==3.18.0 python -m app.gate --repeat 3 --name new-rule-repeat3
+```
+
+| Caso | Ronda 1 | Ronda 2 | Ronda 3 |
+|---|---|---|---|
+| Five Steps | PASS | PASS | PASS |
+| LoRA | PASS | PASS | PASS |
+| Agent Loop | PASS | PASS | FAIL |
+
+Se completaron los nueve casos, de los cuales ocho fueron aprobados.
+
+La única regla incumplida fue `cited_pages_retrieved` en Agent Loop durante la tercera ronda.
+
+El Quality Gate bloqueó el cambio y devolvió código de salida 1.
+
+#### 7. Comparación de métricas
+
+Experimento MLflow: `lec08-gate`.
+
+| Indicador | new-rule | new-rule-repeat3 |
+|---|---:|---:|
+| Modelo | gemini-3.5-flash-lite | gemini-3.5-flash-lite |
+| Rondas | 1 | 3 |
+| Pruebas automatizadas | 58/58 | 58/58 |
+| Casos completados | 3/3 | 9/9 |
+| Casos aprobados | 3/3 | 8/9 |
+| Reglas aprobadas | 15/15 | 44/45 |
+| Pass rate | 100% | 88,89% |
+| Citation rate | 100% | 100% |
+| Expected lecture rate | 100% | 100% |
+| Cited pages retrieved rate | 100% | 88,89% |
+| Search error rate | 0% | 0% |
+| Pass rate std | N/A | 0,192450 |
+| Requests per question | 2,33 | 2,33 |
+| Searches per question | 1,33 | 1,33 |
+| Latencia media | 2,07 s | 2,17 s |
+| Latencia mediana | 1,86 s | 1,97 s |
+| Latencia máxima | 2,77 s | 3,05 s |
+| Input tokens | 10.538 | 32.675 |
+| Output tokens | 738 | 2.302 |
+| Total tokens | 11.276 | 34.977 |
+| Costo registrado USD | 0.0050064 | 0.0155575 |
+| Trazas totales | 3 | 11 |
+| Trazas OK | 3 | 9 |
+| Trazas Error | 0 | 2 |
+| Quality Gate | PASS | FAIL |
+| Código de salida | 0 | 1 |
+
+En la ejecución repetida se observaron dos incidentes de límite de uso del proveedor, recuperados mediante reintentos de 30 segundos.
+
+Los intentos fallidos registraron 695 tokens adicionales, no incluidos en las métricas agregadas del Quality Gate. El consumo total observable en las trazas fue de 35.672 tokens.
+
+#### 8. Detección de una cita no recuperada
+
+El caso `lec03-loop` de la tercera ronda presentó el siguiente incumplimiento:
+
+```python
+cited_pages = {(3, 12), (3, 20), (3, 43)}
+
+retrieved = {
+    (3, 10), (3, 12), (3, 14),
+    (3, 18), (3, 20), (3, 21),
+    (3, 26), (3, 42), (3, 66)
+}
+
+cited_pages - retrieved
+# {(3, 43)}
+```
+
+La página 43 fue citada por el modelo, pero no estaba registrada entre las páginas recuperadas.
+
+| Regla | Resultado |
+|---|---|
+| citation | True |
+| searched | True |
+| no_search_error | True |
+| expected_lecture | True |
+| cited_pages_retrieved | False |
+
+Considerando únicamente las cuatro reglas originales, el caso habría sido aprobado. Con la quinta regla, el Quality Gate lo rechazó correctamente.
+
+La revisión manual de las nueve respuestas confirmó una concordancia de 9/9 con la nueva regla para los formatos de citación evaluados. Se identificaron 19 referencias únicas por respuesta, de las cuales 18 estaban respaldadas por las páginas recuperadas.
+
+Este hallazgo demuestra la utilidad del control adicional sin implicar necesariamente que el contenido de la página 43 sea incorrecto o inexistente.
+
+#### 9. Hallazgos y limitaciones
+
+- La implementación permite detectar referencias no recuperadas que las cuatro reglas originales no identificaban.
+- La extracción reconoce formatos adicionales de citación, incluyendo listas y rangos.
+- Las 58 pruebas automatizadas fueron aprobadas en las ejecuciones realizadas.
+- Una traza con estado `OK` en MLflow no garantiza la aprobación del Quality Gate.
+- La nueva regla valida pertenencia al conjunto recuperado, pero no garantiza que la fuente respalde semánticamente cada afirmación.
+- Los identificadores internos `page_id` no se validan como formato independiente de citación.
+- El límite defensivo de expansión de rangos fue una decisión de implementación.
+- No se garantiza la detección de todas las variantes de citas malformadas.
+- El fingerprint actual no identifica específicamente la versión del evaluador.
+- Los costos agregados no necesariamente incluyen todos los intentos fallidos.
+- La muestra de evaluación es reducida y no permite generalizar la precisión del evaluador.
+
+#### 10. Conclusión
+
+El nivel Implementación fue validado satisfactoriamente mediante pruebas deterministas y ejecuciones reales del modelo.
+
+La ejecución `new-rule` aprobó todos los casos, mientras que `new-rule-repeat3` permitió comprobar que el evaluador detecta y bloquea una cita no recuperada en condiciones reales.
+
+La decisión de QA es PASS para la implementación del control y NO-GO para la liberación evaluada en la ejecución repetida, debido al incumplimiento detectado.
+
+No se modificó el evaluador para forzar artificialmente una aprobación del 100%. El resultado negativo constituye evidencia del funcionamiento del mecanismo de protección.

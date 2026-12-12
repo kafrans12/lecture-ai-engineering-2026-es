@@ -32,9 +32,37 @@ BASELINE = ROOT / "data" / "eval" / "lec08_baseline.json"
 MLFLOW_DIR = ROOT / ".cache" / "mlflow"
 EXPERIMENT = "lec08-gate"
 
-# Match the citation supplied by the localized DB, or the plain Lecture N / PDF p.N fallback.
-CITATION = re.compile('(?i)\\bLecture\\s+(?P<lecture>\\d+)\\s*[·•,:–-]?\\s*(?:(?:PDF\\ traducido|original\\ japonés|PDF)\\s*[,،:]?\\s*)?(?:p(?:age)?\\.?)\\s*(?P<page>\\d+)')
-CHECK_NAMES = {'citation': 'Cita', 'searched': 'Búsqueda', 'no_search_error': 'Sin error de búsqueda', 'expected_lecture': 'Clase esperada'}
+# Supported page markers in English and Spanish.
+PAGE_MARKER = r"(?:páginas?|págs?|pages?|p)\.?"
+
+# Match the primary citation while preserving lecture and page groups.
+CITATION = re.compile(
+    r"\bLecture\s+(?P<lecture>\d+)"
+    r"\s*[·•,:–-]?\s*"
+    r"(?:(?:PDF traducido|original japonés|PDF)\s*[,،:]?\s*)?"
+    rf"{PAGE_MARKER}\s*(?P<page>\d+)",
+    re.IGNORECASE,
+)
+
+# Match an additional page in a comma-separated citation.
+ADDITIONAL_PAGE = re.compile(
+    rf"\s*,\s*(?:{PAGE_MARKER}\s*)?(?P<page>\d+)",
+    re.IGNORECASE,
+)
+
+# Match the end of a page range.
+PAGE_RANGE = re.compile(
+    r"\s*[-–—]\s*(?P<end>\d+)"
+)
+
+CHECK_NAMES = {
+    "citation": "Cita",
+    "searched": "Búsqueda",
+    "no_search_error": "Sin error de búsqueda",
+    "expected_lecture": "Clase esperada",
+    "cited_pages_retrieved": "Páginas recuperadas",
+}
+
 
 # Inputs that determine an answer, mapped to the fields recorded in an MLflow run.
 CATEGORIES = {
@@ -150,19 +178,69 @@ def stage0(current: dict, baseline: dict | None) -> bool:
 
 
 # ---------------------------------------------------------------- Stage 1
-def check_answer(answer: str, called: list[str], search_errors: list[str], expect_lecture: int,
-                 retrieved: set[tuple[int, int]]) -> dict:
-    """Evaluate each rule without calling an LLM.
 
-    retrieved contains pairs of (lecture, cited page) returned by search.
-    """
-    cited = {int(match["lecture"]) for match in CITATION.finditer(answer)}
-    # TODO(Lecture 08 implementation): Check that cited pages are in retrieved.
+def extract_cited_pages(answer: str) -> set[tuple[int, int]]:
+    """Extract primary citation pages, including lists and ranges."""
+    cited_pages: set[tuple[int, int]] = set()
+
+    for match in CITATION.finditer(answer):
+        lecture = int(match["lecture"])
+        page = int(match["page"])
+        position = match.end()
+
+        while True:
+            range_match = PAGE_RANGE.match(answer, position)
+
+            if range_match:
+                end_page = int(range_match["end"])
+
+                # Reject invalid or excessively large page ranges.
+                if end_page < page or end_page - page > 1000:
+                    return set()
+
+                cited_pages.update(
+                    (lecture, number)
+                    for number in range(page, end_page + 1)
+                )
+                position = range_match.end()
+            else:
+                cited_pages.add((lecture, page))
+
+            additional = ADDITIONAL_PAGE.match(answer, position)
+
+            if not additional:
+                break
+
+            page = int(additional["page"])
+            position = additional.end()
+
+    return cited_pages
+
+
+def check_answer(
+    answer: str,
+    called: list[str],
+    search_errors: list[str],
+    expect_lecture: int,
+    retrieved: set[tuple[int, int]],
+) -> dict:
+    """Evaluate citation, retrieval and expected lecture rules."""
+    cited = {
+        int(match["lecture"])
+        for match in CITATION.finditer(answer)
+    }
+
+    cited_pages = extract_cited_pages(answer)
+
     return {
         "citation": bool(cited),
         "searched": "search_materials" in called,
         "no_search_error": not search_errors,
         "expected_lecture": expect_lecture in cited,
+        "cited_pages_retrieved": (
+            bool(cited_pages)
+            and cited_pages.issubset(retrieved)
+        ),
     }
 
 
@@ -250,6 +328,7 @@ def summarize(rounds: list[list[dict]]) -> dict:
         "pass_rate": statistics.mean(r["passed"] for r in flat),
         "citation_rate": rate("citation"),
         "expected_lecture_rate": rate("expected_lecture"),
+        "cited_pages_retrieved_rate": rate("cited_pages_retrieved"),
         "search_error_rate": 1 - rate("no_search_error"),
         "requests_per_question": per_question("requests"),
         "searches_per_question": per_question("searches"),
@@ -274,8 +353,13 @@ def summarize(rounds: list[list[dict]]) -> dict:
 
 def print_summary(metrics: dict, baseline: dict | None) -> None:
     print("[summary]")
-    labels = [("pass_rate", "pass_rate"), ("citation_rate", "citation_rate"),
-              ("search_error_rate", "search_error_rate"), ("requests_per_question", "requests_per_question")]
+    labels = [
+        ("pass_rate", "pass_rate"),
+        ("citation_rate", "citation_rate"),
+        ("cited_pages_retrieved_rate", "cited_pages_retrieved_rate"),
+        ("search_error_rate", "search_error_rate"),
+        ("requests_per_question", "requests_per_question"),
+    ]
     for key, label in labels:
         value = metrics[key]
         text = f"{value:.2f}" + (f" ± {metrics[key + '_std']:.2f}" if key + "_std" in metrics else "")
