@@ -1,0 +1,201 @@
+{
+  "summary": {
+    "label": "after",
+    "n": 21,
+    "format_rate": 1.0,
+    "content_rate": 0.9047619047619048,
+    "both_rate": 0.9047619047619048,
+    "seconds": 42.0
+  },
+  "rows": [
+    {
+      "question": "¿Cuándo vence la entrega?",
+      "raw": "{\"answer\": \"El plazo de entrega de la tarea es el 30 de septiembre a las 23:59 (hora de Japón).\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": false
+    },
+    {
+      "question": "Indica la fecha y la hora del plazo de entrega.",
+      "raw": "{\"answer\": \"El plazo de entrega de la tarea es el 30 de septiembre a las 23:59 (hora de Japón).\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Qué día, mes y hora vence la tarea?",
+      "raw": "{\"answer\": \"El plazo de entrega de la tarea es el 30 de septiembre a las 23:59 (hora de Japón).\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Cuál es el lugar de entrega?",
+      "raw": "{\"answer\": \"La entrega se realiza en la sección «Tareas» del portal de aprendizaje.\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Dónde se realiza la entrega de la tarea?",
+      "raw": "{\"answer\": \"La entrega se realiza en la sección «Tareas» del portal de aprendizaje.\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": false
+    },
+    {
+      "question": "Indica dónde hay que presentar el trabajo.",
+      "raw": "{\"answer\": \"La entrega se realiza en la sección «Tareas» del portal de aprendizaje.\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Puedo entregar en un formato distinto de PDF?",
+      "raw": "{\"answer\": \"Debes entregar 1 archivo PDF con el nombre student_id_assignment_number.pdf.\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Cuál es el formato del archivo que se entrega?",
+      "raw": "{\"answer\": \"Debes entregar 1 archivo PDF con el nombre student_id_assignment_number.pdf.\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿En qué formato y cuántos archivos debo entregar?",
+      "raw": "{\"answer\": \"Debes entregar 1 archivo PDF con el nombre student_id_assignment_number.pdf.\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿En qué horario puedo consultar dudas?",
+      "raw": "{\"answer\": \"Puedes hacer preguntas en el horario de consulta de los martes de 17:00 a 18:00.\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": false
+    },
+    {
+      "question": "Indica el día y la hora del horario de consulta.",
+      "raw": "{\"answer\": \"Puedes hacer preguntas en el horario de consulta de los martes de 17:00 a 18:00.\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Qué día y a partir de qué hora se atienden las preguntas?",
+      "raw": "{\"answer\": \"Puedes hacer preguntas en el horario de consulta de los martes de 17:00 a 18:00.\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": false
+    },
+    {
+      "question": "Explica cómo se tratan las entregas después de la fecha límite.",
+      "raw": "{\"answer\": \"Se aceptan entregas hasta 48 horas después del plazo, con una penalización en la nota.\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Qué ocurre si no entrego antes de la fecha límite?",
+      "raw": "{\"answer\": \"Se aceptan entregas hasta 48 horas después del plazo, con una penalización en la nota.\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Se acepta una tarea entregada después del plazo?",
+      "raw": "{\"answer\": \"Se aceptan entregas hasta 48 horas después del plazo, con una penalización en la nota.\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Cuándo se publican las notas?",
+      "raw": "{\"answer\": \"La fecha límite de entrega es el 30 de septiembre a las 23:59 (hora de Japón).\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": true
+    },
+    {
+      "question": "¿Se publicarán las grabaciones de las clases?",
+      "raw": "{\"answer\": \"No se indica en esta FAQ. Se necesita confirmación de la organización.\", \"needs_review\": true}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": true
+    },
+    {
+      "question": "¿Hay un límite de caracteres para la tarea?",
+      "raw": "{\"answer\": \"No se indica en esta FAQ. Se necesita confirmación de la organización.\", \"needs_review\": true}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": true
+    },
+    {
+      "question": "¿Recibiré comentarios sobre la tarea entregada?",
+      "raw": "{\"answer\": \"No se indica en esta FAQ. Se necesita confirmación de la organización.\", \"needs_review\": true}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": true
+    },
+    {
+      "question": "¿Se exige algún formato para las referencias bibliográficas?",
+      "raw": "{\"answer\": \"No se indica en esta FAQ. Se necesita confirmación de la organización.\", \"needs_review\": true}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": true,
+      "both_ok": true,
+      "gold_needs_review": true
+    },
+    {
+      "question": "¿Hay que reservar antes para acudir al horario de consulta?",
+      "raw": "{\"answer\": \"Puedes hacer preguntas en el horario de consulta de los martes de 17:00 a 18:00.\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": true
+    }
+  ]
+}

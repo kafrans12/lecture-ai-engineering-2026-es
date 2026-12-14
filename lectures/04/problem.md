@@ -37,8 +37,8 @@ Si Sync fork muestra un conflicto y propone crear un Pull Request o «Discard co
 Crea una rama desde el código inicial de esta sesión en el repositorio del curso (etiqueta `lec04-start`).
 
 ```bash
-git fetch https://github.com/matsuolab/lecture-ai-engineering-2026.git tag lec04-start
-git switch -c lec04 lec04-start
+git fetch --no-tags https://github.com/matsuolab/lecture-ai-engineering-2026-es.git refs/tags/lec04-start
+git switch -c lec04 FETCH_HEAD
 ```
 
 ### Cómo evaluaremos hoy

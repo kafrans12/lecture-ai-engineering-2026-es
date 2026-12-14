@@ -40,6 +40,8 @@ En Colab, las variables se pierden al desconectarse la sesión, así que el día
 
 > El tiempo de GPU disponible en la cuota gratuita de Colab es limitado. Elimina siempre el entorno de ejecución al terminar.
 > Si no se te asigna una GPU o el entrenamiento no termina a tiempo, sigue el apartado 4b del cuaderno y continúa la comparación y el análisis con los resultados que el docente obtuvo en una T4 con la versión original en japonés. Al entregar, establece `executed_training_myself` en `False` e indica en answer.md hasta dónde pudiste ejecutar por tu cuenta.
+>
+> [Resultados de referencia del docente en una T4](reference/README.md)
 
 Aunque se fije la semilla, el entrenamiento en GPU no se reproduce de forma exacta. Es normal que tus «preguntas con fallos restantes» difieran de las de otra persona; compara los tipos de fallos.
 
