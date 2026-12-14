@@ -1017,3 +1017,195 @@ La ejecución `new-rule` aprobó todos los casos, mientras que `new-rule-repeat3
 La decisión de QA es PASS para la implementación del control y NO-GO para la liberación evaluada en la ejecución repetida, debido al incumplimiento detectado.
 
 No se modificó el evaluador para forzar artificialmente una aprobación del 100%. El resultado negativo constituye evidencia del funcionamiento del mecanismo de protección.
+
+
+### Nivel Avanzado — Quality Gate mediante GitHub Actions
+
+#### 1. Objetivo
+
+Automatizar la ejecución del Quality Gate mediante integración continua y verificar su capacidad para detectar una regresión de citación y aprobar nuevamente los casos después de restaurar las instrucciones originales.
+
+#### 2. Configuración del pipeline
+
+Se copió la plantilla oficial `lectures/08/gate.yml` a `.github/workflows/gate.yml`, verificando mediante SHA-256 que ambos archivos fueran idénticos.
+
+| Componente | Configuración |
+|---|---|
+| Workflow | Control de calidad |
+| Runner | `ubuntu-latest` |
+| Eventos | `pull_request`, `workflow_dispatch` |
+| Permisos | `contents: read` |
+| Timeout | 15 minutos |
+| Dependencias | `uv sync --frozen` |
+| Modelo | `gemini-3.5-flash-lite` |
+| Evaluation set | `lec08_regression.jsonl` v1 |
+| Credenciales | GitHub Actions Secrets |
+| Registro en MLflow | Deshabilitado mediante `--no-record` |
+
+El secreto `GEMINI_API_KEY` se configuró específicamente para GitHub Actions, independientemente del secreto disponible en Codespaces.
+
+El pipeline ejecuta las siguientes etapas:
+
+- Stage 0: pruebas automatizadas sin llamadas al LLM.
+- Stage 1: evaluación de regresión con el LLM cuando el secreto está disponible.
+- Advertencia: notificación cuando Stage 1 se omite por ausencia del secreto.
+
+#### 3. Estrategia experimental y trazabilidad
+
+Se creó la rama `lec08-gate-test` a partir de `lec08` para aislar los cambios experimentales de la rama de entrega.
+
+| Commit | Descripción |
+|---|---|
+| `3fd13d0` | Implementación de la validación de páginas recuperadas. |
+| `c49c79f` | Instalación del workflow de GitHub Actions. |
+| `9bf6463` | Eliminación controlada de una instrucción de citación. |
+| `15bf04f` | Restauración de la instrucción mediante `git revert`. |
+
+Se creó un Pull Request experimental desde `lec08-gate-test` hacia `lec08`, sin modificar el evaluador, las pruebas ni los casos de regresión.
+
+La apertura del Pull Request activó automáticamente la primera ejecución. Posteriormente, la publicación del commit de restauración activó una segunda ejecución.
+
+#### 4. Resultados de integración continua
+
+| Indicador | Run 1 - Regresión | Run 2 - Recuperación |
+|---|---:|---:|
+| Evento | opened | synchronize |
+| Commit evaluado en CI | `08225b0` | `4537ca9` |
+| Hash de instrucciones | `00b5bf2f2a0d` | `320695fe35b0` |
+| Cambios frente al baseline reportados | Instrucciones | Ninguno |
+| Pruebas automatizadas | 58/58 | 58/58 |
+| Advertencias de pytest | 1 | 1 |
+| Casos aprobados | 0/3 | 3/3 |
+| Reglas aprobadas | 6/15 | 15/15 |
+| Pass rate | 0% | 100% |
+| Citation rate | 0% | 100% |
+| Expected lecture rate | 0% | 100% |
+| Cited pages retrieved rate | 0% | 100% |
+| Search error rate | 0% | 0% |
+| Solicitudes por pregunta | 2.33 | 2.33 |
+| Respuestas del modelo | 7 | 7 |
+| Latencia promedio | 2.1 s | 8.9 s |
+| Latencia mediana | 1.9 s | 8.6 s |
+| Latencia máxima | 3.1 s | 12.8 s |
+| Duración del job | 30 s | 46 s |
+| Duración del workflow | 33 s | 48 s |
+| Código de salida | 1 | 0 |
+| Quality Gate | FAIL | PASS |
+| Resultado QA | PASS | PASS |
+
+El Expected lecture rate se calculó a partir de las reglas individuales. El código de salida 0 se infiere de la finalización exitosa del segundo workflow.
+
+Los commits evaluados en CI corresponden a los commits de integración utilizados por GitHub Actions.
+
+#### 5. Resultados por regla y caso
+
+| Regla | Run 1 | Run 2 |
+|---|---:|---:|
+| Citation | 0/3 | 3/3 |
+| Searched | 3/3 | 3/3 |
+| No search error | 3/3 | 3/3 |
+| Expected lecture | 0/3 | 3/3 |
+| Cited pages retrieved | 0/3 | 3/3 |
+| Total | 6/15 | 15/15 |
+
+| Caso | Run 1 | Run 2 | Latencia Run 1 | Latencia Run 2 |
+|---|---|---|---:|---:|
+| `lec01-5steps` | FAIL | PASS | 1.9 s | 5.3 s |
+| `lec02-lora` | FAIL | PASS | 1.3 s | 12.8 s |
+| `lec03-loop` | FAIL | PASS | 3.1 s | 8.6 s |
+
+La eliminación de la instrucción provocó incumplimientos en las tres reglas relacionadas con citación, aunque las búsquedas se realizaron sin errores.
+
+Después de restaurar la instrucción, los tres casos aprobaron las cinco reglas, incluyendo `cited_pages_retrieved`, desarrollada durante el nivel Implementación.
+
+#### 6. Hallazgos de calidad y rendimiento
+
+- Stage 0 aprobó en ambos escenarios, mientras que Stage 1 detectó la regresión del comportamiento del LLM.
+- La restauración recuperó el hash original de las instrucciones.
+- GitHub Actions ejecutó automáticamente ambas evaluaciones sin intervención manual para iniciar el pipeline.
+- La latencia promedio aumentó aproximadamente 4.24 veces, utilizando los valores redondeados reportados.
+- El caso LoRA presentó el mayor incremento de latencia, de 1.3 a 12.8 segundos.
+- La cantidad de solicitudes al modelo permaneció constante.
+- No se dispone de evidencia suficiente para atribuir el incremento de latencia directamente al cambio de instrucciones.
+- El uso de `git revert` permitió conservar el historial experimental y restaurar el contenido versionado.
+
+#### 7. Branch Protection, Rulesets y CODEOWNERS
+
+Se inspeccionó la configuración del repositorio sin modificar sus políticas.
+
+| Control | Estado observado |
+|---|---|
+| GitHub Actions | Operativo |
+| Quality Gate | Operativo |
+| Classic Branch Protection | No se observaron reglas configuradas |
+| Repository Rulesets | No existen reglas creadas |
+| Required Status Checks | No configurados en las políticas inspeccionadas |
+| CODEOWNERS en `lec08` | No existe |
+| Stage 1 obligatorio | Condicionado a la disponibilidad del secreto |
+
+Se verificó la ausencia de CODEOWNERS en las tres ubicaciones admitidas: `.github/CODEOWNERS`, `CODEOWNERS` y `docs/CODEOWNERS`.
+
+Para un entorno productivo se recomienda:
+
+- Exigir Pull Requests y revisiones independientes.
+- Configurar el Quality Gate como required status check.
+- Restringir los push directos y las excepciones de bypass.
+- Exigir revisión de los responsables de los archivos críticos.
+- Diferenciar una evaluación completa de una ejecución que omite Stage 1.
+
+Ejemplo conceptual de `.github/CODEOWNERS`:
+
+```text
+/app/agent.py @organization/ai-engineering
+/app/gate.py @organization/quality-engineering
+/tests/test_gate.py @organization/quality-engineering
+/data/eval/ @organization/quality-engineering
+/.github/workflows/ @organization/devops
+/.github/CODEOWNERS @organization/repository-admins
+```
+
+Los equipos son hipotéticos. CODEOWNERS debe complementarse con políticas que exijan la aprobación de los responsables para que su revisión sea obligatoria.
+
+Estas configuraciones se presentan como recomendaciones y no fueron implementadas en el repositorio académico.
+
+#### 8. Limitaciones
+
+- Stage 0 se ejecuta dos veces debido a la configuración de la plantilla oficial.
+- La ausencia del secreto puede permitir que el workflow finalice exitosamente sin evaluar el LLM.
+- La advertencia de pytest observada en ambas ejecuciones no fue investigada.
+- La latencia es informativa y no constituye una condición de rechazo.
+- No se registraron trazas detalladas en MLflow debido al uso de `--no-record`.
+- La validación de páginas recuperadas no garantiza la exactitud semántica de las respuestas.
+- La muestra reducida no permite garantizar resultados deterministas.
+- Un check fallido no garantiza por sí solo el bloqueo obligatorio del merge.
+
+#### 9. Veredicto QA
+
+| Escenario | Esperado | Obtenido | Veredicto QA |
+|---|---|---|---|
+| TC-ADV-01 - Detección de regresión | FAIL | FAIL | PASS |
+| TC-ADV-02 - Recuperación funcional | PASS | PASS | PASS |
+
+Escenarios experimentales aprobados: 2/2 (100%).
+
+Se verificó el retorno a la rama `lec08`, sincronizada con `origin/lec08`, con directorio de trabajo limpio y commit `c49c79f`.
+
+Los cambios experimentales no se incorporaron a la rama de entrega.
+
+#### 10. Evidencias
+
+- [Pull Request experimental](https://github.com/kafrans12/lecture-ai-engineering-2026-es/pull/9)
+- [Historial de GitHub Actions](https://github.com/kafrans12/lecture-ai-engineering-2026-es/actions)
+- Run 1 - Control de calidad: FAIL esperado, duración de 33 segundos.
+- Run 2 - Control de calidad: PASS confirmado, duración de 48 segundos.
+- [Rama experimental](https://github.com/kafrans12/lecture-ai-engineering-2026-es/tree/lec08-gate-test)
+
+#### 11. Conclusión
+
+El nivel Avanzado permitió validar el ciclo completo de detección, restauración y reevaluación automática de una regresión mediante integración continua.
+
+Las pruebas demostraron que la evaluación del comportamiento del LLM complementa las pruebas unitarias y permite identificar incumplimientos que estas no detectan.
+
+La decisión QA es PASS para los dos escenarios experimentales. Esto no equivale a una certificación de preparación para producción ni garantiza la ausencia de futuras regresiones.
+
+Para un entorno productivo, se recomienda complementar el Quality Gate con políticas obligatorias de integración, revisión independiente y protección de los mecanismos de evaluación.
