@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# Guarda las claves de API como secretos de Codespaces y mantenlas fuera de Git.
+.env
+.env.*
+
+# Mantén en privado los registros personales de la tarea de la clase 03.
+learning_log/
+
+# macOS
+.DS_Store

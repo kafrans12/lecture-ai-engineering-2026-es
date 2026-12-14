@@ -34,8 +34,8 @@ Si Sync fork muestra un conflicto y propone crear un Pull Request o seleccionar 
 Crea una rama a partir del código inicial del repositorio del curso (la etiqueta `lec03-start`).
 
 ```bash
-git fetch https://github.com/matsuolab/lecture-ai-engineering-2026.git tag lec03-start
-git switch -c lec03 lec03-start
+git fetch --no-tags https://github.com/matsuolab/lecture-ai-engineering-2026-es.git refs/tags/lec03-start
+git switch -c lec03 FETCH_HEAD
 ```
 
 ### 2. Hacer al agente la misma pregunta que en Lecture 01

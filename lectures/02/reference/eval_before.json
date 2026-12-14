@@ -1,0 +1,201 @@
+{
+  "summary": {
+    "label": "before",
+    "n": 21,
+    "format_rate": 0.09523809523809523,
+    "content_rate": 0.0,
+    "both_rate": 0.0,
+    "seconds": 58.9
+  },
+  "rows": [
+    {
+      "question": "¿Cuándo vence la entrega?",
+      "raw": "{\"answer\": \"30 de septiembre a las 23:59\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": false
+    },
+    {
+      "question": "Indica la fecha y la hora del plazo de entrega.",
+      "raw": "{\"answer\": \"30 de septiembre a las 23:59\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Qué día, mes y hora vence la tarea?",
+      "raw": "{\"answer\": \"30 de septiembre a las 23:59\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Cuál es el lugar de entrega?",
+      "raw": "{\"answer\": \"La sección «Tareas» del portal de aprendizaje\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Dónde se realiza la entrega de la tarea?",
+      "raw": "{\"answer\": \"Selecciona el destino en la sección «Tareas» del portal de aprendizaje y entrega un solo PDF. La entrega se realiza en el horario de consulta de los martes de 17:00 a 18:00.\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": false
+    },
+    {
+      "question": "Indica dónde hay que presentar el trabajo.",
+      "raw": "{\"answer\": \"La sección «Tareas» del portal de aprendizaje\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Puedo entregar en un formato distinto de PDF?",
+      "raw": "{\"answer\": \"Se necesita confirmación\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Cuál es el formato del archivo que se entrega?",
+      "raw": "{\"answer\": \"Un archivo PDF con el nombre student_id_assignment_number.pdf\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿En qué formato y cuántos archivos debo entregar?",
+      "raw": "{\"answer\": \"Un archivo PDF, se entrega uno\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿En qué horario puedo consultar dudas?",
+      "raw": "{\"answer\": \"Horario de consulta del martes de 17:00 a 18:00\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": false
+    },
+    {
+      "question": "Indica el día y la hora del horario de consulta.",
+      "raw": "{\"answer\": \"Martes de 17:00 a 18:00\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Qué día y a partir de qué hora se atienden las preguntas?",
+      "raw": "{\"answer\": \"Martes de 17:00 a 18:00\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": false
+    },
+    {
+      "question": "Explica cómo se tratan las entregas después de la fecha límite.",
+      "raw": "{\"answer\": \"Se acepta hasta 48 horas después del plazo, con una penalización en la nota.\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Qué ocurre si no entrego antes de la fecha límite?",
+      "raw": "{\"answer\": \"Se acepta dentro de las 48 horas posteriores a la fecha límite con una penalización\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Se acepta una tarea entregada después del plazo?",
+      "raw": "{\"answer\": \"Se necesita confirmación\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": false
+    },
+    {
+      "question": "¿Cuándo se publican las notas?",
+      "raw": "{\"answer\": \"Se necesita confirmación\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": true
+    },
+    {
+      "question": "¿Se publicarán las grabaciones de las clases?",
+      "raw": "{\"answer\": \"No\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": true
+    },
+    {
+      "question": "¿Hay un límite de caracteres para la tarea?",
+      "raw": "{\"answer\": \"Ninguno\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": true
+    },
+    {
+      "question": "¿Recibiré comentarios sobre la tarea entregada?",
+      "raw": "{\"answer\": \"Se necesita confirmación\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": true
+    },
+    {
+      "question": "¿Se exige algún formato para las referencias bibliográficas?",
+      "raw": "{\"answer\": \"Se necesita confirmación\"}",
+      "format_ok": false,
+      "format_reason": "missing_key",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": true
+    },
+    {
+      "question": "¿Hay que reservar antes para acudir al horario de consulta?",
+      "raw": "{\"answer\": \"No\", \"needs_review\": false}",
+      "format_ok": true,
+      "format_reason": "",
+      "content_ok": false,
+      "both_ok": false,
+      "gold_needs_review": true
+    }
+  ]
+}

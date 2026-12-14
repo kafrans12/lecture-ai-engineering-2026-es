@@ -1,0 +1,28 @@
+{
+  "name": "AIE2026",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "features": {
+    // Para la demostración de Pi y el ejercicio avanzado de la clase 03.
+    "ghcr.io/devcontainers/features/node:1": { "version": "lts" }
+  },
+  "containerEnv": {
+    "PYDANTIC_AI_NO_BANNER": "1",
+    "UV_LINK_MODE": "copy"
+  },
+  // Secretos solicitados al crear un Codespace.
+  "secrets": {
+    "GEMINI_API_KEY": {
+      "description": "Clave de la API de Gemini creada en Google AI Studio",
+      "documentationUrl": "https://aistudio.google.com/apikey"
+    }
+  },
+  "postCreateCommand": "pipx install uv && uv sync --frozen",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-python.python", "GitHub.copilot-chat"],
+      "settings": {
+        "python.defaultInterpreterPath": "${containerWorkspaceFolder}/.venv/bin/python"
+      }
+    }
+  }
+}
