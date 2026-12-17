@@ -73,6 +73,12 @@ uv run python -m app.gate --stage 0
 uv run --with mlflow==3.18.0 mlflow server --backend-store-uri sqlite:///.cache/mlflow/mlflow.db --port 5000
 ```
 
+## Clase 09 — Ejecutar open-quri y comparar las respuestas tras un cambio en el prompt del sistema
+
+Consulta [la práctica y la tarea](lectures/09/problem.md) y [la plantilla de entrega](lectures/09/answer.md).
+
+Ejecuta [matsuolab/open-quri](https://github.com/matsuolab/open-quri) en Codespaces o en tu equipo con el índice del curso distribuido en ZIP. Entrega los resultados en `answer.md` en tu fork de este repositorio del curso.
+
 ## Estructura
 
 ```
